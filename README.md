@@ -1,27 +1,94 @@
-# MotoTubeCodex 1.6.2 (12)
+<p align="center">
+  <img src="assets/MotoTubeCodex.svg" alt="MotoTubeCodex logo" width="120" height="120">
+</p>
+<h1 align="center">MotoTubeCodex</h1>
+<p align="center">Watch YouTube, test your camera and microphone, and stream from an Android Go phone.</p>
+<p align="center">
+  <a href="https://github.com/Santolege/MotoTubeCodex/raw/refs/tags/v1.6.2/downloads/MotoTubeCodex-1.6.2.apk"><strong>Download the v1.6.2 test APK</strong></a> ·
+  <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
+  <a href="#install-on-android">Installation</a> ·
+  <a href="#build-from-source">Build instructions</a> ·
+  <a href="LICENSE">MIT license</a>
+</p>
 
-Independent Git fork of [Santolege/MotoTube 1.5.0](https://github.com/Santolege/MotoTube/tree/28460e2fb16480bf961f7246a36f529d42e4a646). The original commit history is preserved. GitHub lists this as a standalone repository.
+MotoTubeCodex is an unofficial YouTube client and streaming studio for ARM Android phones. It reads chat aloud in English, Russian and Ukrainian so you can follow the conversation while your hands are busy. You can try the camera, microphone and sample comments without starting a broadcast.
 
-MotoTubeCodex combines a Kotlin Android client with Rust code for speech language selection, animation timing and audience reactions. Tested on a Motorola Moto E20 running Android 11 Go.
+**Tested on a Motorola Moto E20 running Android 11 Go.** The home feed, local recording, playback, speech preview and snowman animation were tested on this phone. Live publishing, automatic YouTube Studio setup and reactions to real viewers still need a live test. Some controls and messages appear in Russian.
 
-[Download test APK](downloads/MotoTubeCodex-1.6.2.apk) · [SHA-256](downloads/SHA256SUMS.txt) · [Windows USB installer](downloads/Install-MotoTubeCodex.cmd)
+## Install on Android
 
-The APK uses a development signature. Camera recording and chat speech were tested locally. Live publishing and automatic Studio setup remain unverified. Never include a stream key or session cookie in a bug report.
+1. Download the APK above on your phone. This test build uses a development signature.
+2. Open the APK and follow the Android installation prompts. MotoTubeCodex uses the package ID `com.santolege.mototubecodex`, so you can keep the original MotoTube installed.
+3. Open the app to browse or search for videos. Select **Live** to enter the studio and grant camera and microphone access when prompted.
 
-© 2026 Santolege · [MIT](LICENSE)
+<details>
+<summary><strong>Install from a Windows PC over USB</strong></summary>
 
-Android 11 Go, armeabi-v7a and arm64-v8a. Separate package com.santolege.mototubecodex.
-## Проверка
-Установите APK на телефоне. Для установки по USB из Windows поместите APK рядом с Install-MotoTubeCodex.cmd и запустите командный файл. Требуются ADB и разрешённая отладка USB.
-В студии разрешите камеру и микрофон. Запишите короткий тестовый стрим, остановите и просмотрите запись. Тест использует файл test_stream.mp4 в кеше приложения. Новый тест заменяет предыдущую запись. Проверьте звук и переключение тем. Для озвучивания установите голоса RU, UK, EN в Android.
-Начальные параметры 720p, 24 fps, 2000 кбит/с. При пропусках кадров попробуйте 480p. Эффекты на устройствах с флагом low RAM ограничены 540p. Частота их перерисовки зависит от температуры и времени обработки.
-YouTube Studio и чат зависят от веб-интерфейса YouTube. При сбое автоподхвата используйте ручной ввод. Не публикуйте ключ. Часть сообщений остаётся русскоязычной. Подпись тестовая. Проверка на Moto E20 проводится без выхода в эфир. Реальный чат и сеть требуют отдельной проверки.
-## Сборка
-JDK 17, Gradle 8.10.2, Android SDK 35. Задайте ANDROID_HOME. Библиотеки ARM уже в app/src/main/jniLibs. Для пересборки Rust нужен rustc 1.100.1 в PATH и NDK 27.2.12479018. Выполните .\native.ps1 (экспериментальный no_core), затем gradle :app:assembleDebug. Для обновления увеличьте versionCode и versionName в app/build.gradle.kts. Используйте тот же ключ подписи. Исходная тестовая сборка выполнена напрямую Kotlin CLI, AAPT2, D8 и apksigner с локальными зависимостями MotoTube. tests.py использует Windows DLL, собранную из core.rs с экспортами JNI для теста без телефона.
+Install Android SDK Platform Tools. Put `adb` on your PATH or set `ANDROID_HOME` to your Android SDK folder. Enable USB debugging on your phone, connect it by USB and approve the prompt for your computer.
 
+Save the [Windows installer script](downloads/Install-MotoTubeCodex.cmd) and APK in the same folder. Open PowerShell there and check the file hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt).
 
-## Проверка речи в студии
-Удерживайте TEST около секунды. Прозвучат три примера с разными языками имени и комментария. Повторное удержание прерывает проверку. Обычное короткое нажатие запускает локальную видеозапись. Демонстрация не меняет настройки чата. Перед тестом остановите запись и эфир.
-## Изменения в 1.6.1 и 1.6.2
-Пустая очередь TTS ожидает события. Завершение фраз отслеживается отдельно для каждого вызова движка. Паузы после имени и после сообщения составляют 1 и 4,5 секунды соответственно. Имена с неоднозначной кириллицей могут распознаваться неверно. Демонстрация прерывается при уходе из студии, старте записи или эфира.
-На Android Go для отдельных реакций без фона используется слой 432x768 вместо 540x960, на 36% меньше пикселей в кадре. Для зимних тем предел остаётся 540x960, разрешение камеры не меняется. Сугроб растёт по времени с ограничением шага при длительных задержках.
+~~~powershell
+Get-FileHash .\MotoTubeCodex-1.6.2.apk -Algorithm SHA256
+adb devices
+~~~
+
+With one phone listed as `device`, run the installer script to install and open the app. If you see `unauthorized`, unlock the phone and check the USB debugging prompt. To install manually, run the following command.
+
+~~~powershell
+adb -d install -r .\MotoTubeCodex-1.6.2.apk
+~~~
+
+</details>
+
+## Try the studio offline
+
+| Control | What happens |
+| --- | --- |
+| Tap **TEST** | Records a local clip. Tap the same button to stop and choose playback. Each test replaces the previous clip in the app cache. |
+| Hold **TEST** for one second | Plays three sample comments. Hold again to cancel. Stop recording and streaming before you try this. |
+| Open **Themes** and select **⛄ ТЕСТ 50 ❤️** (50-like preview) | The snowman dances for seven seconds and skates away. |
+| Select **❄️ ТЕСТ СНЕЖКА** (snowball preview) | A snowball hits the camera. |
+
+For speech playback, install English, Russian and Ukrainian voices in your Android text-to-speech settings. The app selects a language for the name and the comment separately, skips the leading `@` and pauses for one second before reading the message. It waits 4.5 seconds between comments. Short names that share the same alphabet can be misclassified.
+
+## Set up a YouTube stream
+
+1. Open studio settings. Start with **720p at 24 fps and 2,000 kbps**. Try 480p if frames drop.
+2. Open YouTube Studio and select the intended broadcast. Check its visibility. Try automatic setup or enter the stream destination and key manually if detection fails.
+3. Connect chat using the YouTube video ID. Enable chat speech to hear comments. The app waits for 1.5 seconds of microphone silence or a maximum of five seconds before reading.
+4. Choose a theme and enable interactive games. Viewers can send ❤️, ❄️, `snow`, `снег` or `сніг` to trigger snowballs. In the snowdrift theme, wave a hand to clear the snow. It starts building up again ten seconds after you clear it.
+5. Press **GO LIVE** inside the studio only when ready to transmit. Check the incoming feed in YouTube Studio. When finished, stop the stream in the app and verify that the broadcast has ended on YouTube.
+
+Automatic setup and chat depend on YouTube's web interface. Never share stream keys, session cookies or screenshots containing them in an issue.
+
+## Build from source
+
+The Android UI, camera and player use Kotlin. [Rust](core.rs) handles voice selection, overlay timing and audience reactions. On low-memory devices, standalone reactions use a 432 × 768 portrait layer and winter themes use up to 540 × 960. The app adjusts animation timing based on rendering cost and device temperature without changing the camera resolution.
+
+Use JDK 17, Gradle 8.10.2 and Android SDK 35. Set `ANDROID_HOME` to your SDK directory. The repository includes native libraries for `armeabi-v7a` and `arm64-v8a`, so the Android build can use them directly.
+
+~~~powershell
+git clone https://github.com/Santolege/MotoTubeCodex.git
+cd MotoTubeCodex
+gradle :app:assembleDebug
+~~~
+
+Find the debug APK at `app/build/outputs/apk/debug/app-debug.apk`. Android requires matching signing keys for in-place updates. Your local debug build may use a different key from the downloadable APK.
+
+### Rebuild the Rust libraries on Windows
+
+Install Android NDK 27.2.12479018 under your SDK and put rustc 1.100.1 on your PATH. The [native build script](native.ps1) uses experimental Rust features and calls the NDK linker directly. Run it from the repository root in a separate PowerShell session.
+
+~~~powershell
+.\native.ps1
+gradle :app:assembleDebug
+~~~
+
+The [host tests](tests.py) require a Windows build of `core.rs` named `moto.dll` with the JNI functions exported. The Android build script produces only the ARM libraries.
+
+## Project history
+
+Created by [Santolege](https://github.com/Santolege). MotoTubeCodex is an independent fork of [MotoTube 1.5.0](https://github.com/Santolege/MotoTube/tree/28460e2fb16480bf961f7246a36f529d42e4a646) with the original Git history preserved. GitHub lists it as a standalone repository.
+
+Versions 1.6.1 and 1.6.2 added the speech preview, replaced idle speech queue polling with event notifications and made snow accumulation depend on elapsed time. The [v1.6.2 source tree](https://github.com/Santolege/MotoTubeCodex/tree/v1.6.2) corresponds to Android version code 12.
