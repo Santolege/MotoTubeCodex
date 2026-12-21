@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MotoTube"
+rootProject.name = "MotoTubeCodex"
 include(":app")

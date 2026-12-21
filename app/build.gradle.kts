@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.mototube.app"
+        applicationId = "com.santolege.mototubecodex"
         minSdk = 23
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 12
+        versionName = "1.6.2"
 
         vectorDrawables.useSupportLibrary = true
     }

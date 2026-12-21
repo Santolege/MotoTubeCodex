@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MotoTube</string>
+    <string name="app_name">MotoTubeCodex</string>
     <string name="tab_home">Главная</string>
     <string name="tab_search">Поиск</string>
     <string name="tab_stream">Стрим</string>
@@ -42,7 +42,7 @@
     <string name="cat_tech">Технологии</string>
     <string name="cat_news">Новости</string>
     <string name="cat_sports">Спорт</string>
-    <string name="about_title">О программе MotoTube</string>
+    <string name="about_title">О программе MotoTubeCodex</string>
     <string name="about_body">Быстрый YouTube-клиент и студия онлайн-стриминга для старых смартфонов на Android 6.0+.\n\nАвтор: Santolege\nВерсия: %1$s\nГод: 2026\nЛицензия: MIT License\nРепозиторий: github.com/Santolege/MotoTube</string>
     <string name="language_btn">Язык</string>
     <string name="language_title">Язык интерфейса</string>

@@ -348,6 +348,7 @@ class StreamThemeRenderer(
         }
     }
 
+    @Synchronized
     fun renderFrame(theme: StreamOverlayTheme, showSnowballPrompt: Boolean = theme.isWinter): Bitmap {
         tick++
         workBitmap.eraseColor(Color.TRANSPARENT)
@@ -1545,15 +1546,19 @@ class StreamThemeRenderer(
     }
 
     // 4. ⛄ Interactive HD 3-Layer Snow Drift (wave hand to sweep away gradually, 10s clear cycle)
+    private var lastDriftFrame = 0L
     private fun drawInteractiveSnowDrift() {
+        val stamp = android.os.SystemClock.elapsedRealtime()
+        val steps = if(lastDriftFrame==0L) 1f else (stamp-lastDriftFrame).coerceIn(1L,250L)/90f
+        lastDriftFrame=stamp
         val w = width.toFloat()
         val h = height.toFloat()
         val now = android.os.SystemClock.elapsedRealtime()
 
         if (now >= driftPausedUntilMs && now - lastWaveMs > 900L) {
-            targetDriftLevel = (targetDriftLevel + 0.00095f).coerceAtMost(0.50f)
+            targetDriftLevel = (targetDriftLevel + 0.00095f * steps).coerceAtMost(0.50f)
         }
-        driftLevel += (targetDriftLevel - driftLevel) * 0.16f
+        driftLevel += (targetDriftLevel - driftLevel) * (1f-Math.pow(0.84,steps.toDouble()).toFloat())
         if (driftLevel < 0.002f && targetDriftLevel == 0f) driftLevel = 0f
 
         val staticLayer = getOrBuildStaticLayer(StreamOverlayTheme.NEW_YEAR_INTERACTIVE_DRIFT) { c ->
@@ -1849,6 +1854,7 @@ class StreamThemeRenderer(
         canvas.drawBitmap(staticLayer, 0f, 0f, bitmapPaint)
     }
 
+    @Synchronized
     fun release() {
         cachedStaticBitmap?.let { if (!it.isRecycled) it.recycle() }
         cachedStaticBitmap = null
