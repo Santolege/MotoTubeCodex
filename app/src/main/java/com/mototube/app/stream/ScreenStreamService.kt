@@ -31,6 +31,8 @@ class ScreenStreamService : Service(), ConnectChecker {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                closing = false
+                if (rtmpDisplay != null) return START_NOT_STICKY
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 @Suppress("DEPRECATION")
                 val data = intent.getParcelableExtra<Intent>(EXTRA_DATA)
@@ -41,11 +43,11 @@ class ScreenStreamService : Service(), ConnectChecker {
                 val vBitrate = intent.getIntExtra(EXTRA_V_BITRATE, 2500 * 1024)
                 val aBitrate = intent.getIntExtra(EXTRA_A_BITRATE, 128 * 1024)
 
-                startForeground(NOTIF_ID, buildNotification("Идёт трансляция экрана…"))
+                startForeground(NOTIF_ID, buildNotification("Подключение трансляции экрана…"))
 
                 if (data != null && fullUrl.isNotBlank()) {
                     startScreenStream(resultCode, data, fullUrl, width, height, fps, vBitrate, aBitrate)
-                }
+                } else finishScreen("Нет данных для трансляции экрана")
             }
             ACTION_STOP -> {
                 stopScreenStream()
@@ -68,26 +70,38 @@ class ScreenStreamService : Service(), ConnectChecker {
     ) {
         try {
             val display = RtmpDisplay(this, true, this)
+            rtmpDisplay = display
             display.setTimestampMode(TimestampMode.BUFFER, TimestampMode.BUFFER)
             display.setIntentResult(resultCode, data)
             val dpi = resources.displayMetrics.densityDpi
             val prepared = display.prepareAudio(MediaRecorder.AudioSource.VOICE_RECOGNITION, aBitrate, 44100, true, false, false) &&
                 display.prepareVideo(width, height, fps, vBitrate, 0, dpi)
             if (prepared) {
-                rtmpDisplay = display
                 isStreamingScreen = true
                 display.startStream(fullUrl)
             } else {
-                isStreamingScreen = false
-                stopSelf()
+                finishScreen("Ошибка подготовки кодека экрана")
             }
         } catch (_: Exception) {
-            isStreamingScreen = false
-            stopSelf()
+            finishScreen("Не удалось запустить трансляцию экрана")
+        }
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var closing = false
+    private fun finishScreen(message: String?) {
+        handler.post {
+            if (!closing) {
+                stopScreenStream()
+                stopForeground(true)
+                stopSelf()
+                if (message != null) android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     private fun stopScreenStream() {
+        closing = true
         runCatching {
             if (rtmpDisplay?.isStreaming == true) {
                 rtmpDisplay?.stopStream()
@@ -108,17 +122,15 @@ class ScreenStreamService : Service(), ConnectChecker {
     }
 
     override fun onConnectionFailed(reason: String) {
-        updateNotification("Ошибка подключения: $reason")
-        stopScreenStream()
-        stopSelf()
+        finishScreen("Ошибка подключения трансляции экрана")
     }
 
     override fun onNewBitrate(bitrate: Long) {}
     override fun onDisconnect() {
-        isStreamingScreen = false
+        finishScreen(null)
     }
 
-    override fun onAuthError() {}
+    override fun onAuthError() { finishScreen("Ошибка авторизации трансляции экрана. Проверьте ключ.") }
     override fun onAuthSuccess() {}
 
     private fun createNotificationChannel() {

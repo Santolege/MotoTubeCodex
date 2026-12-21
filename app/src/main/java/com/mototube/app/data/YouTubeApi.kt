@@ -370,24 +370,24 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         val pollDelayMs: Long
     )
 
-    suspend fun fetchLikeCount(videoId: String): Long? = withContext(Dispatchers.IO) {
+    suspend fun fetchLikeCount(videoId: String): LikeReading? = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("context", webContext())
             put("videoId", videoId)
         }
         val json = runCatching { postInnerTube("next", body, noCache = true) }.getOrNull()
             ?: return@withContext null
-        val likeObj = findObjectByKey(json, "likeCountEntity")
-        if (likeObj != null) {
-            val raw = likeObj.optJSONObject("likeCountIfLikedNumber")?.optString("content", "")
-                ?: likeObj.optJSONObject("expandedLikeCountIfLiked")?.optString("content", "")
-                ?: ""
-            val digits = raw.filter { it.isDigit() }
-            if (digits.isNotEmpty()) return@withContext (digits.toLongOrNull() ?: 1L) - 1L
-        }
-        val factoid = findObjectByKey(json, "likeCountIfDisliked")
-        val raw2 = factoid?.optString("content", "")?.filter { it.isDigit() } ?: ""
-        raw2.toLongOrNull()
+        val entity = findObjectByKey(json, "likeCountEntity")
+        val readings = listOfNotNull(
+            entity?.optJSONObject("likeCountIfDislikedNumber"),
+            entity?.optJSONObject("expandedLikeCountIfDisliked"),
+            findObjectByKey(json, "likeCountIfDisliked")
+        ).mapNotNull { StudioRules.parseLikes(it.optString("content"), false) } +
+            listOfNotNull(entity?.optJSONObject("likeCountIfLikedNumber"),
+                entity?.optJSONObject("expandedLikeCountIfLiked")).mapNotNull {
+                StudioRules.parseLikes(it.optString("content"), true)
+            }
+        readings.firstOrNull { !it.approximate } ?: readings.firstOrNull()
     }
 
     suspend fun fetchLiveChat(continuation: String): LiveChatPage = withContext(Dispatchers.IO) {

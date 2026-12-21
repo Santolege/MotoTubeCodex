@@ -4,7 +4,7 @@
 <h1 align="center">MotoTubeCodex</h1>
 <p align="center">Watch YouTube, test your camera and microphone, and stream from an Android Go phone.</p>
 <p align="center">
-  <a href="https://github.com/Santolege/MotoTubeCodex/raw/refs/tags/v1.6.2/downloads/MotoTubeCodex-1.6.2.apk"><strong>Download the v1.6.2 test APK</strong></a> ·
+  <a href="downloads/MotoTubeCodex-1.6.3.apk"><strong>Download the v1.6.3 test APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#install-on-android">Installation</a> ·
   <a href="#build-from-source">Build instructions</a> ·
@@ -14,6 +14,16 @@
 MotoTubeCodex is an unofficial YouTube client and streaming studio for ARM Android phones. It reads chat aloud in English, Russian and Ukrainian so you can follow the conversation while your hands are busy. You can try the camera, microphone and sample comments without starting a broadcast.
 
 **Tested on a Motorola Moto E20 running Android 11 Go.** The home feed, local recording, playback, speech preview and snowman animation were tested on this phone. Live publishing, automatic YouTube Studio setup and reactions to real viewers still need a live test. Some controls and messages appear in Russian.
+
+## Version 1.6.3 (13)
+
+- BRB mutes camera video and audio independently of theme changes. It also locks the microphone and filter controls until you resume.
+- Recording, camera streaming and screen sharing now check for conflicting modes. Screen authentication failures stop the service.
+- Changing chat clears pending speech. Removing the chat ID stops polling. The 50-like celebration waits for BRB to end and remembers the video ID.
+- Compact like counts are treated as estimates. Only exact count changes trigger individual snowballs.
+- The audio selector preserves 64 kbps. Local recording reports its actual file path.
+
+Offline checks on Moto E20 covered the BRB controls and recording locks. Screen streaming, live chat and the outgoing RTMP feed still require live validation.
 
 ## Install on Android
 
@@ -29,14 +39,14 @@ Install Android SDK Platform Tools. Put `adb` on your PATH or set `ANDROID_HOME`
 Save the [Windows installer script](downloads/Install-MotoTubeCodex.cmd) and APK in the same folder. Open PowerShell there and check the file hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt).
 
 ~~~powershell
-Get-FileHash .\MotoTubeCodex-1.6.2.apk -Algorithm SHA256
+Get-FileHash .\MotoTubeCodex-1.6.3.apk -Algorithm SHA256
 adb devices
 ~~~
 
 With one phone listed as `device`, run the installer script to install and open the app. If you see `unauthorized`, unlock the phone and check the USB debugging prompt. To install manually, run the following command.
 
 ~~~powershell
-adb -d install -r .\MotoTubeCodex-1.6.2.apk
+adb -d install -r .\MotoTubeCodex-1.6.3.apk
 ~~~
 
 </details>

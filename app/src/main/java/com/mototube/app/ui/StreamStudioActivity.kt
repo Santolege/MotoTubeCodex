@@ -53,7 +53,7 @@ import com.pedro.common.ConnectChecker
 import com.pedro.encoder.TimestampMode
 import com.pedro.encoder.input.audio.CustomAudioEffect
 import com.pedro.encoder.input.gl.render.filters.BeautyFilterRender
-import com.pedro.encoder.input.gl.render.filters.BlackFilterRender
+import com.mototube.app.data.StudioRules
 import com.pedro.encoder.input.gl.render.filters.ContrastFilterRender
 import com.pedro.encoder.input.gl.render.filters.GreyScaleFilterRender
 import com.pedro.encoder.input.gl.render.filters.NoFilterRender
@@ -105,7 +105,14 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
     private var themeAnimJob: Job? = null
     private var motionDetectJob: Job? = null
     private var lastKnownLikes: Long = -1L
-    private var snowman50LikesTriggered = false
+    private var activeChatId = ""
+    private var pendingSnowman = false
+    private val playedMilestones by lazy { getSharedPreferences("snowman_v1", MODE_PRIVATE) }
+    private var lastRecording: File? = null
+    private fun screenBusy() = ScreenStreamService.isStreamingScreen
+    private fun cameraBusy() = isTestStreaming || rtmpCamera?.isStreaming == true || rtmpCamera?.isRecording == true
+    private fun busyNotice() = Toast.makeText(this, "Сначала завершите текущую запись, паузу или трансляцию", Toast.LENGTH_SHORT).show()
+
     private var themeFilter: ImageObjectFilterRender? = null
     private var themeRenderer: StreamThemeRenderer? = null
     private var currentTheme: StreamOverlayTheme = StreamOverlayTheme.NONE
@@ -185,6 +192,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                 showSettingsDialog()
                 return@registerForActivityResult
             }
+            if (cameraBusy() || screenBusy() || isBrbMode) { busyNotice(); return@registerForActivityResult }
             val svcIntent = Intent(this, ScreenStreamService::class.java).apply {
                 action = ScreenStreamService.ACTION_START
                 putExtra(ScreenStreamService.EXTRA_RESULT_CODE, result.resultCode)
@@ -196,12 +204,15 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                 putExtra(ScreenStreamService.EXTRA_V_BITRATE, profile.videoBitrateKbps * 1024)
                 putExtra(ScreenStreamService.EXTRA_A_BITRATE, profile.audioBitrateKbps * 1024)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(svcIntent)
-            } else {
-                startService(svcIntent)
+            ScreenStreamService.isStreamingScreen = true
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svcIntent)
+                else startService(svcIntent)
+                Toast.makeText(this, "Подключение трансляции экрана…", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                ScreenStreamService.isStreamingScreen = false
+                Toast.makeText(this, "Не удалось запустить службу экрана", Toast.LENGTH_LONG).show()
             }
-            Toast.makeText(this, "Стрим экрана запущен! Можно свернуть приложение.", Toast.LENGTH_LONG).show()
             updateScreenModeButton()
         }
     }
@@ -610,6 +621,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
     }
 
     private fun triggerDonationAlert(author: String, amount: String, message: String) {
+        if (isBrbMode) return
         alertHideJob?.cancel()
         b.tvAlertTitle.text = "💰 $author • $amount"
         b.tvAlertMessage.text = message.ifBlank { "Спасибо за поддержку стрима!" }
@@ -667,9 +679,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             profile = profile.copy(chatTtsEnabled = !profile.chatTtsEnabled)
             MotoTubeApp.instance.store.saveStreamProfile(profile)
             if (!profile.chatTtsEnabled) {
-                synchronized(chatTtsQueue) { chatTtsQueue.clear() }
-                tts?.stop()
-                isTtsSpeaking = false
+                resetSpeech()
             }
             updateChatHeaderLabel()
             Toast.makeText(
@@ -719,6 +729,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             if (cam.isStreaming) {
                 stopBroadcast()
             } else {
+                if (screenBusy() || isBrbMode || cam.isRecording) { busyNotice(); return@setOnClickListener }
                 startBroadcast()
             }
         }
@@ -767,6 +778,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
 
         b.btnMuteMic.setOnClickListener {
             val cam = rtmpCamera ?: return@setOnClickListener
+            if (isBrbMode || screenBusy()) return@setOnClickListener
             isMicMuted = !isMicMuted
             if (isMicMuted) {
                 cam.disableAudio()
@@ -783,16 +795,24 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
 
         b.btnBrb.setOnClickListener {
             val cam = rtmpCamera ?: return@setOnClickListener
+            if (screenBusy()) { busyNotice(); return@setOnClickListener }
             isBrbMode = !isBrbMode
-            b.brbOverlay.visibility = if (isBrbMode) View.VISIBLE else View.GONE
             if (isBrbMode) {
+                cam.glInterface.muteVideo()
                 cam.disableAudio()
-                runCatching { cam.glInterface.setFilter(BlackFilterRender()) }
-                Toast.makeText(this, "Режим паузы (BRB): видео и звук скрыты", Toast.LENGTH_SHORT).show()
+                stopDemo()
+                themeAnimJob?.cancel()
+                motionDetectJob?.cancel()
+                alertHideJob?.cancel()
+                b.donationAlertBanner.visibility = View.GONE
             } else {
-                if (!isMicMuted) cam.enableAudio()
                 applyFilter(currentFilterIdx)
+                cam.glInterface.unMuteVideo()
+                if (!isMicMuted) cam.enableAudio()
+                tryPendingSnowman()
             }
+            b.brbOverlay.visibility = if (isBrbMode) View.VISIBLE else View.GONE
+            updateScreenModeButton()
         }
 
         b.btnRecord.setOnClickListener { stopDemo(); toggleLocalRecording() }
@@ -805,10 +825,11 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                 Toast.makeText(this, "Стрим экрана остановлен", Toast.LENGTH_SHORT).show()
                 updateScreenModeButton()
             } else {
-                if (rtmpCamera?.isStreaming == true) {
-                    Toast.makeText(this, "Сначала остановите стрим камеры", Toast.LENGTH_SHORT).show()
+                if (cameraBusy() || isBrbMode) {
+                    busyNotice()
                     return@setOnClickListener
                 }
+                if (buildFullRtmpUrl()==null) { showSettingsDialog(); return@setOnClickListener }
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
             }
@@ -913,6 +934,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             Toast.makeText(this, "Нельзя запустить тест во время реального эфира", Toast.LENGTH_SHORT).show()
             return
         }
+        if (screenBusy() || isBrbMode || cam.isRecording) { busyNotice(); return }
         val testFile = File(cacheDir, "test_stream.mp4")
         if (testFile.exists()) testFile.delete()
         lastTestFile = testFile
@@ -944,6 +966,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
         runCatching {
             cam.startRecord(testFile.absolutePath)
             isTestStreaming = true
+            updateScreenModeButton()
             streamStartElapsedMs = SystemClock.elapsedRealtime()
             b.tvLiveStatus.text = "● ТЕСТ ЭФИРА"
             b.tvLiveStatus.setTextColor(ContextCompat.getColor(this, R.color.warn_amber))
@@ -961,6 +984,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             if (cam?.isRecording == true) cam.stopRecord()
         }
         isTestStreaming = false
+        updateScreenModeButton()
         streamStartElapsedMs = 0L
         b.tvLiveStatus.text = "● ОФЛАЙН"
         b.tvLiveStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
@@ -988,9 +1012,13 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
 
     private fun toggleLocalRecording() {
         val cam = rtmpCamera ?: return
+        if (isTestStreaming || screenBusy() || (isBrbMode && !cam.isRecording)) { busyNotice(); return }
         if (cam.isRecording) {
-            cam.stopRecord()
-            Toast.makeText(this, "Запись сохранена в Movies/MotoTube", Toast.LENGTH_LONG).show()
+            val saved = lastRecording
+            val ok = runCatching { cam.stopRecord() }.isSuccess && saved != null && saved.length()>0
+            val status = if (ok) "Запись сохранена: ${saved?.absolutePath}" else "Не удалось подтвердить сохранение записи"
+            Toast.makeText(this, status, Toast.LENGTH_LONG).show()
+            updateScreenModeButton()
             b.btnRecord.alpha = 1.0f
             return
         }
@@ -1013,7 +1041,10 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                     return
                 }
             }
+            if (!cam.isStreaming && isMicMuted) cam.disableAudio()
             cam.startRecord(outFile.absolutePath)
+            lastRecording = outFile
+            updateScreenModeButton()
             b.btnRecord.alpha = 0.5f
             Toast.makeText(this, "Идёт локальная запись MP4…", Toast.LENGTH_SHORT).show()
         }.onFailure {
@@ -1136,27 +1167,38 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
         }
     }
 
+    private fun tryPendingSnowman() {
+        if (!pendingSnowman || activeChatId.isBlank() || isBrbMode ||
+            !profile.interactiveGamesEnabled || rtmpCamera?.isOnPreview != true) return
+        triggerSnowmanMilestone()
+        if (themeRenderer?.isSnowmanActive() == true) {
+            pendingSnowman = false
+            playedMilestones.edit().putBoolean(activeChatId,true).apply()
+        }
+    }
+
     private fun startLikePolling(videoId: String) {
         likePollJob?.cancel()
         lastKnownLikes = -1L
-        snowman50LikesTriggered = false
         likePollJob = lifecycleScope.launch {
             while (isActive) {
                 if (profile.interactiveGamesEnabled) {
-                    val likes = runCatching { MotoTubeApp.instance.api.fetchLikeCount(videoId) }.getOrNull()
-                    if (likes != null && likes >= 0L) {
-                        if (MotoCore.milestone(likes, if(snowman50LikesTriggered) 1 else 0) == 1) {
-                            snowman50LikesTriggered = true
-                            triggerSnowmanMilestone()
+                    val reading = runCatching { MotoTubeApp.instance.api.fetchLikeCount(videoId) }.getOrNull()
+                    if (!isActive || activeChatId != videoId) return@launch
+                    if (reading != null) {
+                        val likes = reading.total
+                        val played = playedMilestones.getBoolean(videoId,false)
+                        if (MotoCore.milestone(likes, if (played) 1 else 0) == 1) {
+                            pendingSnowman = true
+                            tryPendingSnowman()
                         }
-                        if (lastKnownLikes >= 0L && likes > lastKnownLikes) {
-                            val delta = MotoCore.reactions(likes - lastKnownLikes)
-                            repeat(delta) {
+                        if (!reading.approximate && lastKnownLikes >= 0L && likes > lastKnownLikes) {
+                            repeat(MotoCore.reactions(likes - lastKnownLikes)) {
                                 triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, "Новый лайк!")
                                 delay(420L)
                             }
                         }
-                        lastKnownLikes = likes
+                        lastKnownLikes = if (reading.approximate) -1L else likes
                     }
                 }
                 delay(9000L)
@@ -1305,6 +1347,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
     }
 
     private fun applyFilter(idx: Int) {
+        if (isBrbMode) return
         val cam = rtmpCamera ?: return
         runCatching {
             // Clear ALL previous filters/themes/overlays so old themes never get stuck!
@@ -1392,13 +1435,41 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             .show()
     }
 
+    private fun resetSpeech() {
+        stopDemo()
+        chatTtsJob?.cancel()
+        synchronized(chatTtsQueue) { chatTtsQueue.clear() }
+        pendingSpeech.values.forEach { it.cancel() }
+        pendingSpeech.clear()
+        tts?.stop()
+        isTtsSpeaking = false
+        startChatTtsWorker()
+    }
+
     private fun connectLiveChat(videoId: String) {
         chatJob?.cancel()
-        startLikePolling(videoId)
+        likePollJob?.cancel()
+        if (activeChatId != videoId || videoId.isBlank()) {
+            activeChatId = videoId
+            pendingSnowman = false
+            spokenChatIds.clear()
+            alertedIds.clear()
+            alertHideJob?.cancel()
+            b.donationAlertBanner.visibility = View.GONE
+            resetSpeech()
+            if (rtmpCamera?.isOnPreview == true) applyFilter(currentFilterIdx)
+        }
         chatAdapter.clear()
+        if (videoId.isBlank()) {
+            b.chatOverlayPanel.visibility = View.GONE
+            updateChatHeaderLabel()
+            return
+        }
+        startLikePolling(videoId)
         b.tvChatHeader.text = "● Подключение чата ($videoId)…"
         chatJob = lifecycleScope.launch {
             val next = runCatching { MotoTubeApp.instance.api.fetchNextData(videoId) }.getOrNull()
+            if (!isActive || videoId != activeChatId) return@launch
             var cont = next?.liveChatContinuation
             if (cont.isNullOrBlank()) {
                 b.tvChatHeader.text = "● Чат недоступен для $videoId"
@@ -1408,6 +1479,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
             var isFirstBatch = true
             while (isActive && !cont.isNullOrBlank()) {
                 val page = runCatching { MotoTubeApp.instance.api.fetchLiveChat(cont!!) }.getOrNull()
+                if (!isActive || videoId != activeChatId) return@launch
                 if (page == null) {
                     delay(4000L)
                     continue
@@ -1475,11 +1547,11 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
         )
         db.spFps.setSelection(fpsOptions.indexOf(profile.fps).coerceAtLeast(0))
 
-        val audioOptions = listOf(64, 128, 192)
+        val audioOptions = StudioRules.audioRates
         db.spAudioBitrate.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, audioOptions.map { "$it kbps AAC" }
         )
-        db.spAudioBitrate.setSelection(audioOptions.indexOf(profile.audioBitrateKbps).coerceAtLeast(1))
+        db.spAudioBitrate.setSelection(StudioRules.audioIndex(profile.audioBitrateKbps))
 
         // Bitrate 500..8000 kbps in 500 kbps steps (0..15)
         val brStep = ((profile.videoBitrateKbps - 500) / 500).coerceIn(0, 15)
@@ -1530,10 +1602,9 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                 if (oldLandscape != profile.landscape) {
                     applyOrientation()
                 }
-                if (parsedChatId.isNotBlank()) {
-                    b.chatOverlayPanel.visibility = View.VISIBLE
-                    connectLiveChat(parsedChatId)
-                }
+                if (!profile.chatTtsEnabled) resetSpeech()
+                if (parsedChatId.isNotBlank()) b.chatOverlayPanel.visibility = View.VISIBLE
+                if (parsedChatId != activeChatId || chatJob?.isActive != true) connectLiveChat(parsedChatId)
                 Toast.makeText(this, "Настройки стрима сохранены", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Отмена", null)
@@ -1620,7 +1691,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                 val tempC = tempTenths / 10.0
 
                 val resTag = "${profile.height}p@${profile.fps}"
-                val micTag = if (isMicMuted) "🔇" else "🎤44k"
+                val micTag = if (isMicMuted || isBrbMode) "🔇" else "🎤44k"
                 b.tvTelemetry.text = String.format(
                     Locale.US,
                     "%s • %d kbps • %s • %d%%",
@@ -1634,13 +1705,32 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
                     val s = sec % 60
                     b.tvTimer.text = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
                 }
+                updateScreenModeButton()
+                tryPendingSnowman()
                 delay(1000L)
             }
         }
     }
 
     private fun updateScreenModeButton() {
-        b.btnScreenMode.alpha = if (ScreenStreamService.isStreamingScreen) 0.5f else 1.0f
+        val screen = screenBusy()
+        val cam = rtmpCamera
+        val streaming = cam?.isStreaming == true
+        val recording = cam?.isRecording == true
+        val controls = !isBrbMode && !screen
+        b.btnScreenMode.alpha = if (screen) 0.5f else 1f
+        b.btnScreenMode.isEnabled = screen || (!cameraBusy() && !isBrbMode)
+        b.btnBrb.isEnabled = !screen
+        b.btnMuteMic.isEnabled = controls
+        b.btnMuteMic.setImageResource(if (isMicMuted || isBrbMode) R.drawable.ic_mic_off else R.drawable.ic_mic)
+        b.btnTheme.isEnabled = controls
+        b.btnFilter.isEnabled = controls
+        b.btnSwitchCam.isEnabled = controls
+        b.btnOverlayText.isEnabled = controls
+        b.btnStreamSettings.isEnabled = controls && !cameraBusy()
+        b.btnTestStream.isEnabled = isTestStreaming || (controls && !streaming && !recording)
+        b.btnRecord.isEnabled = !isTestStreaming && !screen && (!isBrbMode || recording)
+        b.btnGoLive.isEnabled = streaming || (controls && !isTestStreaming && !recording)
     }
 
     // --- RootEncoder ConnectChecker ---
@@ -1699,7 +1789,7 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
     override fun surfaceCreated(holder: SurfaceHolder) {
         val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
-        if (camOk) {
+        if (camOk && !isDestroyed && !cameraExecutor.isShutdown) {
             openCameraAsync()
         }
     }
@@ -1710,7 +1800,17 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         previewRequested = false
+        if (isTestStreaming) {
+            isTestStreaming = false
+            streamStartElapsedMs = 0L
+            b.btnTestStream.setText(R.string.test_stream)
+            b.btnTestStream.setTextColor(ContextCompat.getColor(this,R.color.warn_amber))
+            b.tvLiveStatus.text = "● ОФЛАЙН"
+            b.tvTimer.text = "00:00:00"
+        }
+        b.btnRecord.alpha = 1f
         val cam = rtmpCamera ?: return
+        if (cameraExecutor.isShutdown) return
         cameraExecutor.execute {
             runCatching {
                 if (cam.isRecording) cam.stopRecord()
@@ -1732,7 +1832,15 @@ class StreamStudioActivity : AppCompatActivity(), ConnectChecker, SurfaceHolder.
         tts?.stop()
         tts?.shutdown()
         b.wvDonationWidget.destroy()
-        cameraExecutor.shutdownNow()
+        val closingCam = rtmpCamera
+        cameraExecutor.execute {
+            if (closingCam != null) {
+                runCatching { if (closingCam.isRecording) closingCam.stopRecord() }
+                runCatching { if (closingCam.isStreaming) closingCam.stopStream() }
+                runCatching { if (closingCam.isOnPreview) closingCam.stopPreview() }
+            }
+        }
+        cameraExecutor.shutdown()
         super.onDestroy()
     }
 
