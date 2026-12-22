@@ -11,8 +11,8 @@ android {
         applicationId = "com.santolege.mototubecodex"
         minSdk = 23
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.6.3"
+        versionCode = 17
+        versionName = "1.6.7"
 
         vectorDrawables.useSupportLibrary = true
     }

@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import com.mototube.app.stream.Evidence
 
 class YouTubeApi(private val appContext: Context, cacheDir: File) {
 
@@ -61,6 +62,20 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
             })
         }
 
+    suspend fun broadcastEvidence(id:String):Evidence = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val result=postInnerTube("player",JSONObject().put("context",webContext()).put("videoId",id),noCache=true,monitor=true)
+        val details=result.optJSONObject("videoDetails")
+        val info=result.optJSONObject("microformat")?.optJSONObject("playerMicroformatRenderer")?.optJSONObject("liveBroadcastDetails")
+        val end=info?.optString("endTimestamp","").orEmpty()
+        when {
+            details==null || details.optString("videoId")!=id -> Evidence.UNKNOWN
+            info?.optBoolean("isLiveNow")==true || details.optBoolean("isLive") -> Evidence.LIVE
+            end.isNotBlank() && end!="null" -> Evidence.ENDED
+            info?.has("isLiveNow")==true -> Evidence.WAITING
+            else -> Evidence.UNKNOWN
+        }
+    }
+
     private fun postInnerTube(
         endpoint: String,
         body: JSONObject,
@@ -68,7 +83,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         clientNameId: String? = null,
         clientVersion: String? = null,
         visitorData: String? = null,
-        noCache: Boolean = false
+        noCache: Boolean = false, monitor:Boolean=false
     ): JSONObject {
         val builder = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
@@ -95,7 +110,9 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                 }
             }
         }
-        client.newCall(builder.build()).execute().use { resp ->
+        val call=client.newCall(builder.build())
+        if(monitor) call.timeout().timeout(8,TimeUnit.SECONDS)
+        call.execute().use { resp ->
             val str = resp.body?.string() ?: "{}"
             if (!resp.isSuccessful) {
                 throw IllegalStateException("HTTP ${resp.code}: ${str.take(180)}")

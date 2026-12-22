@@ -1,0 +1,46 @@
+import com.mototube.app.stream.*
+fun main(){
+ val rate=RateControl(2000)
+ check(rate.update(5000,true,false)==1400)
+ check(rate.update(6000,true,false)==1400)
+ repeat(14){check(rate.update(7000L+it*1000,false,true)==1400)}
+ check(rate.update(21000,false,true)==1500)
+ repeat(200){rate.update(22000L+it*1000,false,true)}
+ check(rate.target==2000)
+ repeat(10){rate.update(300000L+it*5000,true,false)}
+ check(rate.target==450)
+ check(RateControl(300).update(5000,true,false)==300)
+ check(StreamHealth(0).timeout(13000))
+ val h=StreamHealth(0)
+ check(h.timeout(20000))
+ h.accept(0,0)
+ check(!h.sending(1))
+ h.bytes(1000,512000)
+ h.tick(1000,30)
+ check(h.sending(1000))
+ h.bytes(7000,1000)
+ h.tick(7000,30)
+ check(!h.sending(7000) && h.elapsed==1000L)
+ check(h.timeout(11000))
+ h.accept(12000,0)
+ h.tick(23000,100)
+ check(h.timeout(23000))
+ repeat(5){check(h.retry(24000L+it))}
+ check(!h.retry(25000))
+ repeat(2){h.observe(30000,Evidence.ENDED)}
+ check(!h.confirmedEnd())
+ h.observe(40000,Evidence.LIVE)
+ h.tick(63000,0)
+ check(h.evidence==Evidence.UNKNOWN)
+ h.observe(70000,Evidence.ENDED)
+ h.observe(80000,Evidence.UNKNOWN)
+ h.observe(90000,Evidence.ENDED)
+ check(!h.confirmedEnd())
+ h.observe(100000,Evidence.ENDED)
+ check(h.confirmedEnd())
+ val ex=java.io.IOException("Channel is closed for write")
+ check(!StreamHealth.isClosedTlsWrite(ex))
+ ex.stackTrace=arrayOf("io.ktor.utils.io.ByteChannel","io.ktor.network.tls.RenderKt").map{StackTraceElement(it,"write","file",1)}.toTypedArray()
+ check(StreamHealth.isClosedTlsWrite(ex))
+ println("Stream health checks OK")
+}

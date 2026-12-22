@@ -157,7 +157,12 @@ class StreamThemeRenderer(
     @Volatile
     private var snowmanStartMs = 0L
 
-    fun triggerSnowmanTwerkMilestone() {
+    private val show=WinterShow(canvas)
+    private var level=50
+    @Synchronized
+    fun triggerMilestone(value:Int) {
+        level=value
+        show.title="$value "+localized("ЛАЙКОВ","ЛАЙКІВ","LIKES")
         snowmanStartMs = android.os.SystemClock.elapsedRealtime()
         // Celebratory heart + snow burst on entry
         spawnImpactBurst(InteractiveEffectType.HEART_SNOWBALL, width * 0.5f, height * 0.42f)
@@ -384,6 +389,10 @@ class StreamThemeRenderer(
             return
         }
 
+        if(level!=50) {
+            show.draw(level,elapsed,width,height)
+            return
+        }
         val w = width.toFloat()
         val h = height.toFloat()
         val baseR = minOf(w, h) * 0.215f // Big bottom snowball radius (~100px at 432w)
@@ -474,7 +483,7 @@ class StreamThemeRenderer(
             }
         }
 
-        // Celebratory "🎉 50 ЛАЙКОВ! ❤️" milestone banner above snowman
+        // Celebratory show.title milestone banner above snowman
         drawMilestoneBanner(w * 0.5f, (groundY - baseR * 3.15f).coerceAtLeast(h * 0.17f), phase == 1, twerkElapsed)
 
         // Draw the big HD snowman
@@ -599,7 +608,7 @@ class StreamThemeRenderer(
         paint.color = Color.parseColor("#FFF59D")
         canvas.drawRoundRect(rectF, bh * 0.5f, bh * 0.5f, paint)
         textPaint.alpha = 255
-        canvas.drawText("🎉 50 ЛАЙКОВ! ❤️", cx, cy + 7f * s, textPaint)
+        canvas.drawText(show.title, cx, cy + 7f * s, textPaint)
         canvas.restore()
     }
 

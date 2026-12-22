@@ -15,6 +15,7 @@ class MotoTubeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.mototube.app.stream.TlsWriteGuard.install()
         val savedLang = getSharedPreferences("MotoTube_prefs", MODE_PRIVATE).getString("app_lang", "") ?: ""
         if (savedLang.isNotBlank()) {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(savedLang))
