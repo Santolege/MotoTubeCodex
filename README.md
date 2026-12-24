@@ -123,6 +123,20 @@ gradle :app:assembleDebug
 
 Find the debug APK at `app/build/outputs/apk/debug/app-debug.apk`. Android requires matching signing keys for in-place updates. Your local debug build may use a different key from the downloadable APK.
 
+### Windows build and checks
+
+Run these commands from the repository root in PowerShell.
+
+~~~powershell
+.\build.ps1
+.\build.ps1 -Offline -Checks -Package
+~~~
+
+The script uses a sibling `android-tools` directory containing `jdk-17`, `gradle-8.10.2` and `sdk` (Android 35 and Build Tools 35.0.0). Use `-ToolRoot` to specify another directory with the same layout. The script cleans the Gradle build, assembles a debug APK and verifies its signature. Gradle resolves dependencies through its own cache and configured repositories. Use `-Offline` only after dependencies are cached.
+
+- `-Checks` runs the three Kotlin suites and the Windows Rust host tests. The latter need Python 3 and a local `tools/moto.dll` built from the current Rust source. Rebuild this DLL after changing Rust. It is excluded from Git and the source archive.
+- `-Package` uses Python 3 to write the versioned APK, checksum, USB installer bundle and source ZIP to `build/dist/`. Copy any files you want to keep before the next clean build. Published downloads are left untouched.
+
 ### Rebuild the Rust libraries on Windows
 
 Install Android NDK 27.2.12479018 under your SDK and put rustc 1.100.1 on your PATH. The [native build script](native.ps1) uses experimental Rust features and calls the NDK linker directly. Run it from the repository root in a separate PowerShell session.
