@@ -22,6 +22,10 @@ class MotoTubeApp : Application() {
         }
         api = YouTubeApi(this, cacheDir)
         store = LocalStore(this)
+        kotlin.concurrent.thread(name = "preferences-migration") {
+            com.mototube.app.data.AuthManager.getCookie(this)
+            store.getStreamProfile()
+        }
     }
 
     companion object {

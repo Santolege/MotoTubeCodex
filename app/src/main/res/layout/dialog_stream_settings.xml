@@ -99,11 +99,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="xxxx-xxxx-xxxx-xxxx-xxxx"
-            android:inputType="textVisiblePassword"
+            android:inputType="textPassword"
+            android:saveEnabled="false"
+            android:importantForAutofill="no"
             android:singleLine="true"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_muted"
             android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/cbRememberKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Сохранять ключ трансляции на устройстве"
+            android:textColor="@color/text_primary" />
 
         <TextView
             android:layout_width="match_parent"
@@ -115,6 +124,24 @@
 
         <EditText
             android:id="@+id/etChatVideoId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://youtube.com/live/... или 11-значный ID"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ID видео для мониторинга YouTube (только уведомления)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etMonitorVideoId"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="https://youtube.com/live/... или 11-значный ID"
@@ -177,6 +204,20 @@
             android:id="@+id/spAudioBitrate"
             android:layout_width="match_parent"
             android:layout_height="40dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Лимит восстановления связи (30–600 секунд)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+        <EditText
+            android:id="@+id/etRecoverySeconds"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:maxLength="3"
+            android:textColor="@color/text_primary" />
 
         <CheckBox
             android:id="@+id/cbAbr"

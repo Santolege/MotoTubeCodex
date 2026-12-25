@@ -11,14 +11,20 @@ android {
         applicationId = "com.santolege.mototubecodex"
         minSdk = 23
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.6.7"
+        testInstrumentationRunner = "com.mototube.app.OverlayChecks"
+        versionCode = 18
+        versionName = "1.6.8"
 
         vectorDrawables.useSupportLibrary = true
     }
 
+    // Local upgrade candidate uses the existing installation certificate.
+    val candidate = providers.gradleProperty("localCandidate").orNull == "true"
+    if (candidate) testBuildType = "release"
     buildTypes {
         release {
+            isDebuggable = false
+            if (candidate) signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

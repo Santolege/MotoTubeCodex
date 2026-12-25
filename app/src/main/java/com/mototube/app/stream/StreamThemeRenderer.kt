@@ -147,6 +147,8 @@ class StreamThemeRenderer(
 
     private val rectF = RectF()
     private var tick = 0
+    private var particleDivisor = 1
+    @Volatile private var released = false
 
     @Volatile
     private var snowballCount = 0
@@ -252,6 +254,7 @@ class StreamThemeRenderer(
     private var lastWaveMs = 0L
 
     fun onHandWave(directionSign: Float = 1f) {
+        if (released) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastWaveMs < 280L) return
         lastWaveMs = now
@@ -354,7 +357,10 @@ class StreamThemeRenderer(
     }
 
     @Synchronized
-    fun renderFrame(theme: StreamOverlayTheme, showSnowballPrompt: Boolean = theme.isWinter): Bitmap {
+    fun renderFrame(theme: StreamOverlayTheme, showSnowballPrompt: Boolean, reduced: Boolean): Bitmap? {
+        if (released) return null
+        particleDivisor = if (reduced) 2 else 1
+        if (!showSnowballPrompt) badgePulseFrames = 0
         tick++
         workBitmap.eraseColor(Color.TRANSPARENT)
 
@@ -374,8 +380,8 @@ class StreamThemeRenderer(
         }
         drawSnowmanMilestoneIfActive()
         drawInteractiveEffects()
-        // Return a fresh immutable copy because RootEncoder's ImageObjectFilterRender recycles uploaded bitmaps
-        return workBitmap.copy(Bitmap.Config.ARGB_8888, false)
+        // Only OverlayFilter may consume this borrowed bitmap.
+        return workBitmap
     }
 
     // ⛄ 50-Likes Milestone: Big Snowman walks in, twerks for 7s, then skates away off-screen!
@@ -1163,7 +1169,8 @@ class StreamThemeRenderer(
 
         // Falling 2-depth bokeh snow behind branches
         paint.style = Paint.Style.FILL
-        for (p in snowParticles) {
+        for (index in 0 until snowParticles.size / particleDivisor) {
+            val p = snowParticles[index]
             p.y += p.speedY
             p.x += p.speedX + sin(tick * 0.08 + p.phase).toFloat() * 1.1f * s
             if (p.y > h + 10f * s) {
@@ -1370,7 +1377,7 @@ class StreamThemeRenderer(
 
         // Fine drifting background snow dust
         paint.style = Paint.Style.FILL
-        for (i in 0 until snowParticles.size / 2) {
+        for (i in 0 until snowParticles.size / (2 * particleDivisor)) {
             val p = snowParticles[i]
             p.y += p.speedY * 0.85f
             p.x += p.speedX + sin(tick * 0.06 + p.phase).toFloat() * 1.2f * s
@@ -1385,7 +1392,8 @@ class StreamThemeRenderer(
         }
 
         // Crisp ornate rotating 6-arm crystalline snowflakes
-        for (p in flakeParticles) {
+        for (index in 0 until flakeParticles.size / particleDivisor) {
+            val p = flakeParticles[index]
             p.y += p.speedY
             p.x += p.speedX + sin(tick * 0.055 + p.phase).toFloat() * 1.8f * s
             p.rotation += p.rotSpeed
@@ -1453,7 +1461,8 @@ class StreamThemeRenderer(
 
         // Shimmering 4-point golden star sparkles drifting down
         paint.style = Paint.Style.FILL
-        for (p in sparkParticles) {
+        for (index in 0 until sparkParticles.size / particleDivisor) {
+            val p = sparkParticles[index]
             p.y += p.speedY * 0.8f
             p.x += sin(tick * 0.08 + p.phase).toFloat() * 1.4f * s
             if (p.y > h + 10f * s) {
@@ -1582,7 +1591,7 @@ class StreamThemeRenderer(
 
         // 1) Fine background snow dust
         paint.style = Paint.Style.FILL
-        for (i in 0 until snowParticles.size / 2) {
+        for (i in 0 until snowParticles.size / (2 * particleDivisor)) {
             val p = snowParticles[i]
             p.y += p.speedY * 0.7f
             p.x += p.speedX * 0.6f + sin(tick * 0.05 + p.phase).toFloat() * 1.0f * s
@@ -1597,7 +1606,8 @@ class StreamThemeRenderer(
         }
 
         // 2) Ornate rotating 6-arm snowflakes
-        for (p in flakeParticles) {
+        for (index in 0 until flakeParticles.size / particleDivisor) {
+            val p = flakeParticles[index]
             p.y += p.speedY * 0.8f
             p.x += p.speedX * 0.7f + sin(tick * 0.055 + p.phase).toFloat() * 1.6f * s
             p.rotation += p.rotSpeed * 0.85f
@@ -1811,7 +1821,8 @@ class StreamThemeRenderer(
         canvas.drawRect(0f, h - glowH, w, h, paint)
         paint.shader = null
 
-        for (p in sparkParticles) {
+        for (index in 0 until sparkParticles.size / particleDivisor) {
+            val p = sparkParticles[index]
             p.y -= p.speedY * 1.15f
             p.x += sin(tick * 0.1 + p.phase).toFloat() * 1.8f * s
             if (p.y < h * 0.35f) {
@@ -1865,6 +1876,9 @@ class StreamThemeRenderer(
 
     @Synchronized
     fun release() {
+        if (released) return
+        released = true
+        canvas.setBitmap(null)
         cachedStaticBitmap?.let { if (!it.isRecycled) it.recycle() }
         cachedStaticBitmap = null
         cachedStaticTheme = null

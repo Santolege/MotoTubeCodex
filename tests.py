@@ -1,6 +1,6 @@
 import ctypes as c
 from pathlib import Path
-dll=c.CDLL(str(Path(__file__).resolve().parent / 'tools' / 'moto.dll'))
+dll=c.CDLL(str(Path(__file__).resolve().parent / 'build' / 'native' / 'moto.dll'))
 n=0
 def test(name,args,want):
  global n

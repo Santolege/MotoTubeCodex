@@ -110,7 +110,7 @@ class LocalStore(context: Context) {
 
     // --- Stream Profile ---
     fun getStreamProfile(): StreamProfile {
-        val raw = prefs.getString(KEY_STREAM_PROFILE, null)
+        val raw = Vault.read(prefs, KEY_STREAM_PROFILE)
         if (raw != null) {
             runCatching {
                 val o = JSONObject(raw)
@@ -118,6 +118,7 @@ class LocalStore(context: Context) {
                     id = o.optString("id", "default"),
                     name = o.optString("name", "YouTube Live"),
                     rtmpUrl = o.optString("rtmpUrl", DEFAULT_YT_RTMPS),
+                    rememberKey = o.optBoolean("rememberKey", true),
                     streamKey = o.optString("streamKey", ""),
                     width = o.optInt("width", 1280),
                     height = o.optInt("height", 720),
@@ -125,8 +126,10 @@ class LocalStore(context: Context) {
                     videoBitrateKbps = o.optInt("videoBitrateKbps", 2500),
                     audioBitrateKbps = o.optInt("audioBitrateKbps", 128),
                     adaptiveBitrate = o.optBoolean("adaptiveBitrate", true),
+                    recoverySeconds = o.optInt("recoverySeconds", 180).coerceIn(30, 600),
                     landscape = o.optBoolean("landscape", false),
                     chatVideoId = o.optString("chatVideoId", ""),
+                    monitorVideoId = o.optString("monitorVideoId", ""),
                     watermarkText = o.optString("watermarkText", ""),
                     donationWidgetUrl = o.optString("donationWidgetUrl", ""),
                     ttsAlertsEnabled = o.optBoolean("ttsAlertsEnabled", true),
@@ -149,15 +152,18 @@ class LocalStore(context: Context) {
             put("id", p.id)
             put("name", p.name)
             put("rtmpUrl", p.rtmpUrl)
-            put("streamKey", p.streamKey)
+            put("rememberKey", p.rememberKey)
+            put("streamKey", if (p.rememberKey) p.streamKey else "")
             put("width", p.width)
             put("height", p.height)
             put("fps", p.fps)
             put("videoBitrateKbps", p.videoBitrateKbps)
             put("audioBitrateKbps", p.audioBitrateKbps)
             put("adaptiveBitrate", p.adaptiveBitrate)
+            put("recoverySeconds", p.recoverySeconds)
             put("landscape", p.landscape)
             put("chatVideoId", p.chatVideoId)
+            put("monitorVideoId", p.monitorVideoId)
             put("watermarkText", p.watermarkText)
             put("donationWidgetUrl", p.donationWidgetUrl)
             put("ttsAlertsEnabled", p.ttsAlertsEnabled)
@@ -165,7 +171,11 @@ class LocalStore(context: Context) {
             put("overlayThemeId", p.overlayThemeId)
             put("interactiveGamesEnabled", p.interactiveGamesEnabled)
         }
-        prefs.edit().putString(KEY_STREAM_PROFILE, o.toString()).apply()
+        if ((prefs.contains(KEY_STREAM_PROFILE) && Vault.read(prefs, KEY_STREAM_PROFILE) == null) ||
+            !Vault.write(prefs, KEY_STREAM_PROFILE, o.toString())) {
+            android.widget.Toast.makeText(com.mototube.app.MotoTubeApp.instance,
+                "Не удалось сохранить настройки. Проверьте доступ к хранилищу ключей", 1).show()
+        }
     }
 
     private fun saveVideoList(key: String, list: List<VideoItem>) {

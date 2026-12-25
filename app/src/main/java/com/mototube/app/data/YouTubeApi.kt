@@ -1,5 +1,7 @@
 package com.mototube.app.data
 
+import kotlinx.coroutines.ensureActive
+
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -219,6 +221,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
             var chosenIdx = startClientIndex
             var lastError = "Video unavailable"
             for (idx in startClientIndex until candidates.size) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val (ctx, ua, ids) = candidates[idx]
                 val body = JSONObject().apply {
                     put("context", ctx)
@@ -376,8 +379,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         }
         val json = postInnerTube("next", body)
         val related = extractVideos(json).filterNot { it.id == videoId }
-        val liveCont = findFirstStringByKey(json, "liveChatRenderer")
-            ?: findLiveChatContinuation(json)
+        val liveCont = findLiveChatContinuation(json)
         NextData(relatedVideos = related, liveChatContinuation = liveCont)
     }
 
@@ -412,7 +414,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
             put("context", webContext())
             put("continuation", continuation)
         }
-        val json = postInnerTube("live_chat/get_live_chat", body)
+        val json = postInnerTube("live_chat/get_live_chat", body, noCache = true, monitor = true)
         val liveChatCont = json.optJSONObject("continuationContents")
             ?.optJSONObject("liveChatContinuation")
             ?: return@withContext LiveChatPage(emptyList(), null, 4000L)
@@ -427,7 +429,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                 item.optJSONObject("liveChatTextMessageRenderer")?.let { r ->
                     val author = textOf(r.optJSONObject("authorName"))
                     val msg = textOf(r.optJSONObject("message"))
-                    val id = r.optString("id", "${System.nanoTime()}_$i")
+                    val id = r.optString("id").ifBlank { "chat:${r.toString().hashCode()}" }
                     val badges = r.optJSONArray("authorBadges")
                     var isMod = false
                     var isOwner = false
@@ -442,7 +444,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                         }
                     }
                     if (author.isNotBlank() || msg.isNotBlank()) {
-                        messages.add(LiveChatMessage(id, author, msg, false, "", isMod, isOwner))
+                        messages.add(LiveChatMessage(id, author, msg, false, "", isMod, isOwner, r.optLong("timestampUsec", 0L) / 1000))
                     }
                 }
 
@@ -450,7 +452,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                     val author = textOf(r.optJSONObject("authorName"))
                     val msg = textOf(r.optJSONObject("message"))
                     val amount = textOf(r.optJSONObject("purchaseAmountText"))
-                    val id = r.optString("id", "sc_${System.nanoTime()}_$i")
+                    val id = r.optString("id").ifBlank { "paid:${r.toString().hashCode()}" }
                     messages.add(LiveChatMessage(id, author, msg, true, amount))
                 }
             }
@@ -459,13 +461,14 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         var nextCont: String? = null
         var timeoutMs = 3500L
         val conts = liveChatCont.optJSONArray("continuations")
-        if (conts != null && conts.length() > 0) {
-            val c0 = conts.optJSONObject(0)
+        for (i in 0 until (conts?.length() ?: 0)) {
+            val c0 = conts?.optJSONObject(i)
             val data = c0?.optJSONObject("invalidationContinuationData")
                 ?: c0?.optJSONObject("timedContinuationData")
             if (data != null) {
                 nextCont = data.optString("continuation", "").takeIf { it.isNotBlank() }
                 timeoutMs = data.optLong("timeoutMs", 3500L).coerceIn(1500L, 8000L)
+                if (nextCont != null) break
             }
         }
 
@@ -478,13 +481,18 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         for (i in 0 until conts.length()) {
             val c = conts.optJSONObject(i) ?: continue
             val reload = c.optJSONObject("reloadContinuationData")
+                ?: c.optJSONObject("invalidationContinuationData")
+                ?: c.optJSONObject("timedContinuationData")
             val token = reload?.optString("continuation", "")
             if (!token.isNullOrBlank()) return token
         }
         return null
     }
 
-    private fun findFirstStringByKey(obj: Any?, key: String): String? = null
+    suspend fun freshChatToken(videoId: String): String? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("context", webContext()).put("videoId", videoId)
+        findLiveChatContinuation(postInnerTube("next", body, noCache = true, monitor = true))
+    }
 
     private fun findObjectByKey(node: Any?, targetKey: String): JSONObject? {
         when (node) {

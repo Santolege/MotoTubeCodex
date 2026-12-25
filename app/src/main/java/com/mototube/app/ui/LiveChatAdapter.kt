@@ -14,27 +14,15 @@ import com.mototube.app.databinding.ItemChatMessageBinding
 
 class LiveChatAdapter : RecyclerView.Adapter<LiveChatAdapter.VH>() {
 
-    private val items = ArrayList<LiveChatMessage>(120)
-    private val seenIds = HashSet<String>()
+    private val items = com.mototube.app.stream.ChatWindow<LiveChatMessage> { it.id }
 
-    fun addMessages(newMessages: List<LiveChatMessage>) {
-        val added = newMessages.filter { seenIds.add(it.id) }
-        if (added.isEmpty()) return
-        val start = items.size
-        items.addAll(added)
-        if (items.size > 150) {
-            val trim = items.size - 150
-            repeat(trim) { items.removeAt(0) }
-            notifyDataSetChanged()
-        } else {
-            notifyItemRangeInserted(start, added.size)
-        }
-    }
+    fun addMessages(newMessages: List<LiveChatMessage>) = items.append(
+        newMessages, { notifyItemRangeRemoved(0, it) }, ::notifyItemRangeInserted
+    )
 
     fun clear() {
-        items.clear()
-        seenIds.clear()
-        notifyDataSetChanged()
+        val count = items.clear()
+        if (count > 0) notifyItemRangeRemoved(0, count)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

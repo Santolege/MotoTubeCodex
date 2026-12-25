@@ -4,7 +4,7 @@
 <h1 align="center">MotoTubeCodex</h1>
 <p align="center">Watch YouTube, test your camera and microphone, and stream from an Android Go phone.</p>
 <p align="center">
-  <a href="downloads/MotoTubeCodex-1.6.7.apk"><strong>Download the v1.6.7 test APK</strong></a> ·
+  <a href="downloads/MotoTubeCodex-1.6.8.apk"><strong>Download the v1.6.8 APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#install-on-android">Installation</a> ·
   <a href="#build-from-source">Build instructions</a> ·
@@ -14,6 +14,31 @@
 MotoTubeCodex is an unofficial YouTube client and streaming studio for ARM Android phones. It reads chat aloud in English, Russian and Ukrainian so you can follow the conversation while your hands are busy. You can try the camera, microphone and sample comments without starting a broadcast.
 
 **Tested on a Motorola Moto E20 running Android 11 Go.** The home feed, local recording, playback, speech preview and snowman animation were tested on this phone. Live publishing, automatic YouTube Studio setup and reactions to real viewers still need a live test. Some controls and messages appear in Russian.
+
+## Version 1.6.8 (18)
+
+See [release notes and test limits](RELEASE-1.6.8.md). Run the Windows script with
+`-Candidate -Offline -Checks -Package` to rebuild the non-debuggable release variant
+signed with the existing development certificate in `build/release`. `SHA256-ALL.txt`
+covers the APK, USB installer archive and source archive.
+
+- Screen sharing inherits the studio microphone setting. Use the microphone button during sharing and check MIC ON or MIC OFF in the notification. If the encoder cannot confirm the requested state, sharing stops.
+- Set the optional monitoring video ID separately from chat. It starts empty after upgrade. RTMP describes outgoing traffic. ID LIVE describes the selected video only. If that video ends, check YouTube Studio and stop the encoder manually as needed.
+- Each camera or screen broadcast owns its callbacks. When the broadcast stops, the camera preview reopens after the old transport shuts down. If a simultaneous MP4 recording continues, reopening waits for recording to finish.
+
+### Connection recovery in 1.6.8
+
+Camera and screen use the same retry policy. After a transport failure the delays are 2, 4, 8, 15 and 30 seconds. A missing default route pauses attempts. A new route triggers a retry immediately. YouTube retries wait for Android internet validation, while local RTMP servers can use an offline LAN. The deadline includes offline time and defaults to 180 seconds (30–600 in studio settings). Stable media delivery for 30 seconds resets the retry counter. Authentication, malformed endpoint and certificate verification errors stop recovery.
+
+With adaptive bitrate enabled the video floors for 360p, 480p, 720p and 1080p are 350, 550, 800 and 1500 kbps, capped at the configured target. Congestion, dropped frames, stalled delivery, heat and memory pressure trigger reductions. Gateway ping runs only during the manual diagnostics test. Mobile data may be used when the default network changes.
+
+### Chat and overlay performance in 1.6.8
+
+The chat retains 150 rows and the latest 2,048 distinct message IDs. Only changed ranges are sent to the list. Each overlay shares one bitmap with the GL upload thread. A pending upload blocks further painting, while the camera can continue using the previous texture.
+
+The studio uses the higher of system thermal status and battery temperature. The warm, hot and critical thresholds are Android status 2/3/4 or battery readings of 41/45/47 °C. Warm mode halves background particles, hot mode limits animation to 4 fps and pauses gesture detection. Critical mode suspends theme overlays. Each recovery step requires at least ten seconds of cooler readings. These are application tuning parameters.
+
+The Windows checks include chat, buffer and thermal tests. The separate Android instrumentation runner OverlayChecks exercises offscreen OpenGL with synthetic input, without camera capture or streaming.
 
 ## Version 1.6.7 (17)
 
@@ -76,14 +101,14 @@ Install Android SDK Platform Tools. Put `adb` on your PATH or set `ANDROID_HOME`
 Save the [Windows installer script](downloads/Install-MotoTubeCodex.cmd) and APK in the same folder. Open PowerShell there and check the file hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt).
 
 ~~~powershell
-Get-FileHash .\MotoTubeCodex-1.6.7.apk -Algorithm SHA256
+Get-FileHash .\MotoTubeCodex-1.6.8.apk -Algorithm SHA256
 adb devices
 ~~~
 
 With one phone listed as `device`, run the installer script to install and open the app. If you see `unauthorized`, unlock the phone and check the USB debugging prompt. To install manually, run the following command.
 
 ~~~powershell
-adb -d install -r .\MotoTubeCodex-1.6.7.apk
+adb -d install -r .\MotoTubeCodex-1.6.8.apk
 ~~~
 
 </details>
@@ -134,7 +159,7 @@ Run these commands from the repository root in PowerShell.
 
 The script uses a sibling `android-tools` directory containing `jdk-17`, `gradle-8.10.2` and `sdk` (Android 35 and Build Tools 35.0.0). Use `-ToolRoot` to specify another directory with the same layout. The script cleans the Gradle build, assembles a debug APK and verifies its signature. Gradle resolves dependencies through its own cache and configured repositories. Use `-Offline` only after dependencies are cached.
 
-- `-Checks` runs the three Kotlin suites and the Windows Rust host tests. The latter need Python 3 and a local `tools/moto.dll` built from the current Rust source. Rebuild this DLL after changing Rust. It is excluded from Git and the source archive.
+- `-Checks` runs Kotlin suites, rebuilds the host DLL and both ARM binaries from core.rs, verifies both checked-in libraries byte for byte and runs Python host tests. Requires Python 3, NDK 27.2.12479018 and rustc 1.100.1 on PATH or in .gradle/rust/bin.
 - `-Package` uses Python 3 to write the versioned APK, checksum, USB installer bundle and source ZIP to `build/dist/`. Copy any files you want to keep before the next clean build. Published downloads are left untouched.
 
 ### Rebuild the Rust libraries on Windows
@@ -146,7 +171,7 @@ Install Android NDK 27.2.12479018 under your SDK and put rustc 1.100.1 on your P
 gradle :app:assembleDebug
 ~~~
 
-The [host tests](tests.py) require a Windows build of `core.rs` named `moto.dll` with the JNI functions exported. The Android build script produces only the ARM libraries.
+Use ./native.ps1 to refresh both ARM binaries and build/native/moto.dll. Use ./native.ps1 -Verify to check the committed libraries without replacing them.
 
 ## Project history
 

@@ -13,14 +13,16 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.mototube.app.R
 import com.mototube.app.ui.StreamStudioActivity
-import com.pedro.common.ConnectChecker
 import com.pedro.encoder.TimestampMode
 import com.pedro.library.rtmp.RtmpDisplay
 
-class ScreenStreamService : Service(), ConnectChecker {
+class ScreenStreamService : Service() {
 
-    private var watch:StreamWatch?=null
+    private val sessions = SessionGate<StreamWatch>()
+    private val watch get() = sessions.current
     private var adaptive=false
+    private var recoverySeconds = 180
+    private var youtube = false
     private var videoId:String?=null
     private fun alert(msg:String) {
         pulse(this)
@@ -37,10 +39,21 @@ class ScreenStreamService : Service(), ConnectChecker {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_MIC -> {
+                val display = rtmpDisplay
+                if (display == null) {
+                    stopSelf(startId)
+                } else if (intent.getLongExtra(EXTRA_SESSION, 0L) == sessions.id) {
+                    setMicrophone(display, intent.getBooleanExtra(EXTRA_MUTED, true))
+                }
+            }
             ACTION_START -> {
-                closing = false
-                if (rtmpDisplay != null) return START_NOT_STICKY
+                if (sessions.id != 0L) return START_NOT_STICKY
+                sessionId = sessions.reserve()
+                micMuted = intent.getBooleanExtra(EXTRA_MUTED, true)
                 adaptive=intent.getBooleanExtra("adaptive",false)
+                recoverySeconds = intent.getIntExtra("recoverySeconds", 180)
+                youtube = intent.getBooleanExtra("youtube", false)
                 videoId=intent.getStringExtra("monitorId")
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 @Suppress("DEPRECATION")
@@ -52,13 +65,20 @@ class ScreenStreamService : Service(), ConnectChecker {
                 val vBitrate = intent.getIntExtra(EXTRA_V_BITRATE, 2500 * 1024)
                 val aBitrate = intent.getIntExtra(EXTRA_A_BITRATE, 128 * 1024)
 
-                startForeground(NOTIF_ID, buildNotification("Подключение трансляции экрана…"))
+                try {
+                    startForeground(NOTIF_ID, buildNotification("Подключение трансляции экрана…"))
+                } catch (_: Exception) {
+                    finishScreen("Не удалось запустить службу экрана")
+                    return START_NOT_STICKY
+                }
 
                 if (data != null && fullUrl.isNotBlank()) {
                     startScreenStream(resultCode, data, fullUrl, width, height, fps, vBitrate, aBitrate)
                 } else finishScreen("Нет данных для трансляции экрана")
             }
             ACTION_STOP -> {
+                if (sessions.id != 0L && intent.getLongExtra(EXTRA_SESSION, 0L) != sessions.id)
+                    return START_NOT_STICKY
                 stopScreenStream()
                 stopForeground(true)
                 stopSelf()
@@ -78,9 +98,15 @@ class ScreenStreamService : Service(), ConnectChecker {
         aBitrate: Int
     ) {
         try {
-            val display = RtmpDisplay(this, true, this)
+            val token = sessions.id
+            val checker = SessionChecker(sessions, token) { session ->
+                val active = rtmpDisplay ?: return@SessionChecker
+                if (setMicrophone(active, micMuted)) session.success()
+            }
+            val display = RtmpDisplay(this, true, checker)
             rtmpDisplay = display
-            display.setRecordController(AvMonitor())
+            val av = AvMonitor()
+            display.setRecordController(av)
             display.setTimestampMode(TimestampMode.CLOCK, TimestampMode.CLOCK)
             display.setIntentResult(resultCode, data)
             val dpi = resources.displayMetrics.densityDpi
@@ -89,12 +115,13 @@ class ScreenStreamService : Service(), ConnectChecker {
             if (prepared) {
                 isStreamingScreen = true
                 display.streamClient.setReTries(5)
-                watch=StreamWatch("SCREEN",display.streamClient,videoId,vBitrate/1024,adaptive,{display.setVideoBitrateOnFly(it)},{ label,time,kbps,verified ->
+                if (!setMicrophone(display, micMuted)) return
+                sessions.bind(token, StreamWatch("SCREEN",display.streamClient,videoId,vBitrate/1024,adaptive,height,recoverySeconds,youtube,av,{display.setVideoBitrateOnFly(it)},{ label,time,kbps,verified ->
                     elapsed=time
                     rate=kbps
                     live=verified
                     if(status!=label) { status=label; updateNotification(label) }
-                },::alert,{ msg -> finishScreen(msg) })
+                },::alert,{ msg -> if (sessions.id == token) finishScreen(msg) }))
                 watch?.begin()
                 display.startStream(fullUrl)
             } else {
@@ -105,34 +132,40 @@ class ScreenStreamService : Service(), ConnectChecker {
         }
     }
 
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var closing = false
-    private fun finishScreen(message: String?) {
-        handler.post {
-            if (!closing) {
-                stopScreenStream()
-                stopForeground(true)
-                stopSelf()
-                if (message != null) alert(message)
-            }
+    private fun setMicrophone(display: RtmpDisplay, muted: Boolean): Boolean {
+        return try {
+            applyMicrophone(muted, { if (it) display.disableAudio() else display.enableAudio() },
+                { display.isAudioMuted })
+            micMuted = muted
+            updateNotification(status)
+            true
+        } catch (_: Exception) {
+            finishScreen("Не удалось подтвердить состояние микрофона")
+            false
         }
     }
 
+    private fun finishScreen(message: String) {
+        stopScreenStream()
+        stopForeground(true)
+        stopSelf()
+        alert(message)
+    }
+
     private fun stopScreenStream() {
-        closing = true
-        watch?.close()
-        watch=null
+        sessionId = 0L
+        sessions.invalidate()?.close()
         status="RTMP…"
         elapsed=0L
         live=false
         rate=0L
         runCatching {
             if (rtmpDisplay?.isStreaming == true) {
-                MemoryCheck.sample("SCREEN_STOP")
+                runCatching { MemoryCheck.sample("SCREEN_STOP") }
                 runCatching { rtmpDisplay?.streamClient?.clearCache() }
                 rtmpDisplay?.stopStream()
             }
-        }
+        }.onFailure { StreamLog.note("SCREEN STOP_FAILED") }
         rtmpDisplay = null
         isStreamingScreen = false
     }
@@ -141,14 +174,6 @@ class ScreenStreamService : Service(), ConnectChecker {
         stopScreenStream()
         super.onDestroy()
     }
-
-    override fun onConnectionStarted(url: String) {}
-    override fun onConnectionSuccess() { handler.post { watch?.success() } }
-    override fun onConnectionFailed(reason:String) { handler.post { watch?.fail(if(reason.contains("Endpoint malformed",true)) "BAD_URL" else "RTMP") } }
-    override fun onDisconnect() { handler.post { watch?.disconnect() } }
-    override fun onAuthError() { handler.post { watch?.fail("AUTH") } }
-    override fun onNewBitrate(bitrate:Long) { handler.post { watch?.bitrate(bitrate) } }
-    override fun onAuthSuccess() {}
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -171,12 +196,15 @@ class ScreenStreamService : Service(), ConnectChecker {
         }
         val openPi = PendingIntent.getActivity(this, 0, openIntent, piFlags)
 
-        val stopIntent = Intent(this, ScreenStreamService::class.java).apply { action = ACTION_STOP }
-        val stopPi = PendingIntent.getService(this, 1, stopIntent, piFlags)
+        val stopIntent = Intent(this, ScreenStreamService::class.java).apply {
+            action = ACTION_STOP
+            putExtra(EXTRA_SESSION, sessions.id)
+        }
+        val stopPi = PendingIntent.getService(this, sessions.id.toInt(), stopIntent, piFlags)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("MotoTube Live")
-            .setContentText(text)
+            .setContentText(text + if (micMuted) " · MIC OFF" else " · MIC ON")
             .setSmallIcon(R.drawable.ic_live)
             .setContentIntent(openPi)
             .addAction(0, "Остановить эфир", stopPi)
@@ -197,6 +225,13 @@ class ScreenStreamService : Service(), ConnectChecker {
         @Volatile
         var isStreamingScreen: Boolean = false
 
+        @Volatile var micMuted = true
+            private set
+        @Volatile var sessionId = 0L
+            private set
+        const val ACTION_MIC = "com.mototube.app.SCREEN_MIC"
+        const val EXTRA_MUTED = "muted"
+        const val EXTRA_SESSION = "session"
         const val ACTION_START = "com.mototube.app.SCREEN_STREAM_START"
         const val ACTION_STOP = "com.mototube.app.SCREEN_STREAM_STOP"
         const val EXTRA_RESULT_CODE = "result_code"

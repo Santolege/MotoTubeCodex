@@ -10,55 +10,54 @@ import java.nio.ByteBuffer
 
 // Read encoded timestamps without copying the buffers or delaying either track.
 class AvMonitor : AndroidMuxerRecordController() {
-    @Volatile private var audio=-1L
-    @Volatile private var video=-1L
-    private var next=0L
-    private var count=0
-    private var sum=0L
-    private var peak=0L
-    override fun recordAudio(buffer:ByteBuffer, info:MediaCodec.BufferInfo) {
-        if(info.size>0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0) audio=info.presentationTimeUs
-        super.recordAudio(buffer,info)
+    private val health = MediaHealth()
+    private var nextLog = 0L
+    private fun now() = SystemClock.elapsedRealtime()
+
+    override fun recordAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+            health.audio(now(), info.presentationTimeUs)
+        super.recordAudio(buffer, info)
     }
-    override fun recordVideo(buffer:ByteBuffer, info:MediaCodec.BufferInfo) {
-        if(info.size>0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0) {
-            val v=info.presentationTimeUs
-            video=v
-            val a=audio
-            if(a>=0 && v>=0) {
-                val diff=(v-a)/1000
-                count++
-                sum+=diff
-                peak=maxOf(peak,kotlin.math.abs(diff))
-                if(v>=next && count>=24) {
-                    val msg="AV videoMs="+v/1000+" audioMs="+a/1000+" meanMs="+sum/count+" peakMs=$peak n=$count"
-                    StreamLog.note(msg)
-                    android.util.Log.i("MotoAV",msg)
-                    next=v+10000000L
-                    count=0
-                    peak=0
-                    sum=0
-                }
-            }
-        }
-        super.recordVideo(buffer,info)
+    override fun recordVideo(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0)
+            health.video(now(), info.presentationTimeUs)
+        super.recordVideo(buffer, info)
     }
     fun resetClock() {
-        audio=-1L
-        video=-1L
-        next=0
-        count=0
-        peak=0
-        sum=0
+        health.reset()
+        nextLog = 0L
     }
-    fun report(tag:String) {
-        val msg="AV $tag videoMs="+video/1000+" audioMs="+audio/1000
+    fun connected(frames: Long) {
+        report("BEFORE_CONNECT")
+        health.connected(now(), frames)
+        nextLog = 0L
+    }
+    fun inspect(tag: String, frames: Long?, alert: (String) -> Unit) {
+        val time = now()
+        val change = health.poll(time, frames)
+        if (time >= nextLog || change != null) {
+            report(tag)
+            nextLog = time + 10000
+        }
+        val message = when (change) {
+            AudioIssue.ENCODER -> "Нет аудиокадров от кодера"
+            AudioIssue.TRANSPORT -> "Аудиокадры не отправляются"
+            AudioIssue.DRIFT -> "Устойчивое расхождение меток звука и видео"
+            else -> return
+        }
+        alert(message)
+    }
+    fun snapshot() = health.report(now())
+    fun report(tag: String) {
+        val msg = "AV $tag " + health.report(now())
         StreamLog.note(msg)
-        android.util.Log.i("MotoAV",msg)
+        android.util.Log.i("MotoAV", msg)
     }
 }
 
 object MemoryCheck {
+    val thermal = ThermalPolicy()
     private val manager by lazy { MotoTubeApp.instance.getSystemService(ActivityManager::class.java) }
     @Volatile var low=false
         private set
@@ -76,13 +75,5 @@ object MemoryCheck {
         val msg="MEM $event availMB="+mem.availMem/mb+" heapMB="+used/mb+" nativeMB="+Debug.getNativeHeapAllocatedSize()/mb+" low=$low"
         StreamLog.note(msg)
         android.util.Log.i("MotoAV",msg)
-    }
-}
-
-class RecentIds(private val limit:Int=1024):LinkedHashSet<String>() {
-    override fun add(element:String):Boolean {
-        val fresh=super.add(element)
-        if(size>limit) { val i=iterator(); i.next(); i.remove() }
-        return fresh
     }
 }

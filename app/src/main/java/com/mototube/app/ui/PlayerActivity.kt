@@ -91,6 +91,8 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val newId = intent.getStringExtra("videoId") ?: return
+        playbackRequest.cancel()
+        relatedRequest.cancel()
         val resumeExisting = intent.getBooleanExtra("resumeExisting", false)
         if (resumeExisting && newId == PlayerHolder.currentVideoId && PlayerHolder.get() != null) {
             videoId = newId
@@ -136,6 +138,7 @@ class PlayerActivity : AppCompatActivity() {
             stackFromEnd = true
         }
         b.rvLiveChat.adapter = chatAdapter
+        b.rvLiveChat.itemAnimator = null
     }
 
     private fun setupControls() {
@@ -228,7 +231,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            android.util.Log.e("MotoTube", "Player error: ${error.errorCodeName} ${error.message}", error)
+            android.util.Log.e("MotoTube", "Player error: ${error.errorCodeName}")
             b.pbPlayer.visibility = View.GONE
             val exo = player ?: return
             val pos = exo.currentPosition
@@ -363,11 +366,16 @@ class PlayerActivity : AppCompatActivity() {
         b.playerView.visibility = View.VISIBLE
     }
 
+    private val playbackRequest = LatestRequest()
+    private val relatedRequest = LatestRequest()
+
     private fun loadVideo(id: String, startClientIdx: Int = 0, seekMs: Long = 0L) {
-        lifecycleScope.launch {
-            runCatching { MotoTubeApp.instance.api.fetchPlaybackInfo(id, startClientIdx) }
+        playbackRequest.submit(lifecycleScope, { MotoTubeApp.instance.api.fetchPlaybackInfo(id, startClientIdx) }) { result ->
+            if (id != videoId) return@submit
+            result
                 .onSuccess { info ->
                     playbackInfo = info
+                    if (id == videoId && info.isLive && chatJob?.isActive != true) startLiveChatPolling(id, null)
                     currentClientIndex = info.clientIndex
                     PlayerHolder.currentVideoId = info.id
                     PlayerHolder.currentTitle = info.title
@@ -410,7 +418,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
                 .onFailure { err ->
-                    android.util.Log.e("MotoTube", "fetchPlaybackInfo failed for $id: ${err.message}", err)
+                    android.util.Log.e("MotoTube", "Playback failure: ${err.javaClass.simpleName}")
                     b.pbPlayer.visibility = View.GONE
                     showWebFallback(id)
                 }
@@ -418,14 +426,15 @@ class PlayerActivity : AppCompatActivity() {
 
         if (startClientIdx == 0) {
             // Load related videos & live chat continuation in parallel
-            lifecycleScope.launch {
-                runCatching { MotoTubeApp.instance.api.fetchNextData(id) }
+            relatedRequest.submit(lifecycleScope, { MotoTubeApp.instance.api.fetchNextData(id) }) { result ->
+                result
                     .onSuccess { next ->
+                        if (id != videoId) return@onSuccess
                         android.util.Log.d("MotoTube", "Related videos loaded: ${next.relatedVideos.size}")
                         relatedAdapter.submitList(next.relatedVideos)
-                        if (!next.liveChatContinuation.isNullOrBlank()) {
+                        if (!next.liveChatContinuation.isNullOrBlank() && chatJob?.isActive != true) {
                             b.btnToggleChat.visibility = View.VISIBLE
-                            startLiveChatPolling(next.liveChatContinuation)
+                            startLiveChatPolling(id, next.liveChatContinuation)
                         }
                     }
             }
@@ -466,24 +475,18 @@ class PlayerActivity : AppCompatActivity() {
         exo.playWhenReady = true
     }
 
-    private fun startLiveChatPolling(initialContinuation: String) {
+    private fun startLiveChatPolling(id: String, initial: String?) {
         chatJob?.cancel()
         chatJob = lifecycleScope.launch {
-            var cont: String? = initialContinuation
-            while (isActive && !cont.isNullOrBlank()) {
-                val page = runCatching {
-                    MotoTubeApp.instance.api.fetchLiveChat(cont!!)
-                }.getOrNull()
-                if (page == null) {
-                    delay(4000L)
-                    continue
+            com.mototube.app.data.ChatFeed(MotoTubeApp.instance.api, id).collect(initial, { status ->
+                if (id == videoId) {
+                    b.btnToggleChat.visibility = View.VISIBLE
+                    b.btnToggleChat.text = if (showingChat) "Похожие" else status.label
                 }
-                if (page.messages.isNotEmpty()) {
-                    chatAdapter.addMessages(page.messages)
-                    b.rvLiveChat.scrollToPosition((chatAdapter.itemCount - 1).coerceAtLeast(0))
+            }) { messages, _ ->
+                if (id == videoId && chatAdapter.addMessages(messages)) {
+                    b.rvLiveChat.scrollToPosition(chatAdapter.itemCount - 1)
                 }
-                cont = page.nextContinuation
-                delay(page.pollDelayMs)
             }
         }
     }

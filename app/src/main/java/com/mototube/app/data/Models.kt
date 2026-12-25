@@ -51,7 +51,8 @@ data class LiveChatMessage(
     val isSuperChat: Boolean = false,
     val superChatAmount: String = "",
     val isModerator: Boolean = false,
-    val isOwner: Boolean = false
+    val isOwner: Boolean = false,
+    val sentAtMs: Long = 0L
 )
 
 data class ChannelSubscription(
@@ -71,12 +72,15 @@ data class StreamProfile(
     val videoBitrateKbps: Int = 2000,
     val audioBitrateKbps: Int = 128,
     val adaptiveBitrate: Boolean = true,
+    val recoverySeconds: Int = 180,
     val landscape: Boolean = false,
     val chatVideoId: String = "",
+    val monitorVideoId: String = "",
     val watermarkText: String = "",
     val donationWidgetUrl: String = "",
     val ttsAlertsEnabled: Boolean = true,
     val chatTtsEnabled: Boolean = true,
     val overlayThemeId: String = "none",
+    val rememberKey: Boolean = true,
     val interactiveGamesEnabled: Boolean = true
 )

@@ -45,7 +45,7 @@ class StreamHealth(start: Long) {
         ends = if (result == Evidence.ENDED && wasLive) ends+1 else 0
     }
 
-    fun confirmedEnd() = ends >= 2
+    fun observedVideoEnded() = ends >= 2
     fun bytes(now: Long, rate: Long) { if (connected && rate > 0) lastBytes = now }
     fun tick(now: Long, frames: Long) {
         if (now-checked > 22000) { evidence = Evidence.UNKNOWN; ends = 0 }
@@ -59,18 +59,27 @@ class StreamHealth(start: Long) {
         previous = now
     }
     fun sending(now: Long) = connected && everSent && lastBytes > since &&
-        now-lastVideo < 5000 && now-lastBytes < 5000 && !confirmedEnd()
+        now-lastVideo < 5000 && now-lastBytes < 5000
     fun timeout(now: Long) = if (!connected) now-since >= 13000
         else now-lastVideo >= 8000 || now-lastBytes >= 8000
-    fun retry(now: Long): Boolean {
-        if (confirmedEnd() || retries >= 5) return false
-        retries++
+    fun suspendSending(now: Long) {
         connected = false
         since = now
         everSent = false
+        healthySince = -1
+    }
+
+    fun retry(now: Long): Boolean {
+        if (retries >= 5) return false
+        retries++
+        suspendSending(now)
         return true
     }
     companion object {
+        fun handleClosedWriter(error: Throwable, main: Boolean, active: Boolean,
+                               now: Long, until: Long): Boolean =
+            !main && (active || now < until) && isClosedTlsWrite(error)
+
         fun isClosedTlsWrite(error: Throwable): Boolean =
             error is java.io.IOException && error.message == "Channel is closed for write" &&
             error.stackTrace.any { it.className.startsWith("io.ktor.network.tls.") } &&
@@ -78,7 +87,13 @@ class StreamHealth(start: Long) {
     }
 }
 
-class RateControl(private val max:Int) {
+class RateControl(private val max:Int, height:Int) {
+    private val floor = minOf(max, when {
+        height >= 1080 -> 1500
+        height >= 720 -> 800
+        height >= 480 -> 550
+        else -> 350
+    })
     var target=max
         private set
     private var stable=0
@@ -86,7 +101,7 @@ class RateControl(private val max:Int) {
     fun update(now:Long,bad:Boolean,healthy:Boolean):Int {
         if(bad || !healthy) stable=0
         if(bad && now-lastCut>=5000) {
-            target=maxOf(minOf(max,450),target*7/10)
+            target=maxOf(floor,target*7/10)
             lastCut=now
         } else if(!bad && healthy && ++stable>=15) {
             stable=0

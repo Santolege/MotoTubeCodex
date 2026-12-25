@@ -15,24 +15,21 @@ object AuthManager {
     }
 
     fun getCookie(context: Context): String? {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_COOKIE, null)
+        return Vault.read(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), KEY_COOKIE)
     }
 
     fun saveCookie(context: Context, cookie: String) {
         val hasSession = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_COOKIE, cookie)
-            .putBoolean(KEY_LOGGED_IN, hasSession)
-            .apply()
+        if (!Vault.write(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), KEY_COOKIE, cookie) {
+            putBoolean(KEY_LOGGED_IN, hasSession)
+        }) android.widget.Toast.makeText(context, "Не удалось сохранить данные входа", 1).show()
     }
 
     fun logout(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        Vault.clear(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
         runCatching {
             val cm = CookieManager.getInstance()
-            cm.removeAllCookies(null)
-            cm.flush()
+            cm.removeAllCookies { cm.flush() }
         }
     }
 

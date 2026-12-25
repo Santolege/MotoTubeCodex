@@ -150,10 +150,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val homeRequest = LatestRequest()
+    private val searchRequest = LatestRequest()
+
     private fun loadHomeFeed(category: String) {
         b.swipeHome.isRefreshing = true
-        lifecycleScope.launch {
-            runCatching { MotoTubeApp.instance.api.fetchHomeFeed(category) }
+        homeRequest.submit(lifecycleScope, { MotoTubeApp.instance.api.fetchHomeFeed(category) }) { result ->
+            result
                 .onSuccess { videos ->
                     b.swipeHome.isRefreshing = false
                     homeAdapter.submitList(videos)
@@ -163,7 +166,7 @@ class MainActivity : AppCompatActivity() {
                     b.swipeHome.isRefreshing = false
                     Toast.makeText(
                         this@MainActivity,
-                        "Ошибка сети: ${err.message}",
+                        if (err is java.io.IOException) "Ошибка сети" else "Не удалось загрузить данные",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -215,6 +218,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performSearch(query: String) {
+        searchRequest.cancel()
+        b.pbSearch.visibility = View.GONE
         // Direct YouTube URL paste support in search box
         YouTubeApi.extractVideoId(query)?.let { vid ->
             openPlayer(VideoItem(vid, "", "", "", "https://i.ytimg.com/vi/$vid/hqdefault.jpg"))
@@ -223,8 +228,8 @@ class MainActivity : AppCompatActivity() {
 
         MotoTubeApp.instance.store.addSearchQuery(query)
         b.pbSearch.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            runCatching { MotoTubeApp.instance.api.searchVideos(query, searchLiveOnly) }
+        searchRequest.submit(lifecycleScope, { MotoTubeApp.instance.api.searchVideos(query, searchLiveOnly) }) { result ->
+            result
                 .onSuccess { list ->
                     b.pbSearch.visibility = View.GONE
                     searchAdapter.submitList(list)
@@ -232,7 +237,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 .onFailure { err ->
                     b.pbSearch.visibility = View.GONE
-                    Toast.makeText(this@MainActivity, "Ошибка поиска: ${err.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, if (err is java.io.IOException) "Ошибка сети" else "Не удалось загрузить данные", Toast.LENGTH_SHORT).show()
                 }
         }
     }
