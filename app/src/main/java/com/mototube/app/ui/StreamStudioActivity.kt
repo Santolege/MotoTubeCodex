@@ -103,7 +103,6 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var timerJob: Job? = null
     private var chatJob: Job? = null
     private var likePollJob: Job? = null
-    private var chatTtsJob: Job? = null
     private var alertHideJob: Job? = null
     private var themeAnimJob: Job? = null
     private var motionDetectJob: Job? = null
@@ -117,7 +116,15 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var checkingTest = false
     private fun screenBusy() = ScreenStreamService.isStreamingScreen
     private fun cameraBusy() = watch!=null || isTestStreaming || rtmpCamera?.isStreaming == true || rtmpCamera?.isRecording == true
-    private fun busyNotice() = Toast.makeText(this, "Сначала завершите текущую запись, паузу или трансляцию", Toast.LENGTH_SHORT).show()
+    private fun busyNotice() = Toast.makeText(
+        this,
+        localized(
+            "Сначала завершите текущую запись, паузу или трансляцию",
+            "Спочатку завершіть поточний запис, паузу або трансляцію",
+            "Finish the current recording, pause, or broadcast first"
+        ),
+        Toast.LENGTH_SHORT
+    ).show()
 
     private var themeFilter: OverlayFilter? = null
     private var themeRenderer: StreamThemeRenderer? = null
@@ -144,10 +151,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         if(isDestroyed || isFinishing) return
         pulse(this)
         val text=localized("Внимание! ","Увага! ","Attention! ")+message
-        if(ttsReady) {
-            tts?.setLanguage(Locale.getDefault())
-            tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"streamWarning")
-        }
+        ttsController.speakWarning(text)
         warning?.performClick()
         val view=android.widget.TextView(this)
         warning=view
@@ -164,22 +168,11 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
         view.postDelayed({view.performClick()},6000)
     }
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    @Volatile
-    private var isTtsSpeaking = false
-    @Volatile
-    private var lastSpeechElapsedMs = 0L
+    private val ttsController by lazy {
+        ChatTtsController(this, lifecycleScope) { profile.chatTtsEnabled }
+    }
     private val eventIds = RecentIds(2048)
     private var chatState: ChatState? = null
-    private val wakeChat = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    private var demoJob: Job? = null
-    private val pendingSpeech = java.util.concurrent.ConcurrentHashMap<String,kotlinx.coroutines.CompletableDeferred<Boolean>>()
-    private fun completeSpeech(id:String?, success:Boolean) {
-        isTtsSpeaking = false
-        if(id!=null) pendingSpeech.remove(id)?.complete(success)
-    }
-    private val chatTtsQueue = ArrayDeque<SpeechEntry<LiveChatMessage>>()
     private var testChatLangIdx = 0
 
     private val filterNames = arrayOf(
@@ -487,104 +480,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun initTts() {
-        tts?.shutdown()
-        ttsReady=false
-        tts = TextToSpeech(this) { status ->
-            android.util.Log.i("MotoCheck","TTS init=$status")
-            if (status == TextToSpeech.SUCCESS) {
-                val appLang = Locale.getDefault().language
-                val targetLocale = when (appLang) {
-                    "uk" -> Locale("uk", "UA")
-                    "en" -> Locale.US
-                    else -> Locale("ru", "RU")
-                }
-                val res = tts?.setLanguage(targetLocale)
-                ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-                if (!ttsReady) {
-                    val ruRes = tts?.setLanguage(Locale("ru", "RU"))
-                    ttsReady = ruRes != TextToSpeech.LANG_MISSING_DATA && ruRes != TextToSpeech.LANG_NOT_SUPPORTED
-                }
-                if (!ttsReady) {
-                    ttsReady = (tts?.setLanguage(Locale.US) ?: -1) >= 0
-                }
-                android.util.Log.i("MotoCheck","ready=$ttsReady local=${tts?.voices?.filter { !it.isNetworkConnectionRequired && it.locale.language in listOf("uk","ru","en") }?.map { it.locale.language }?.distinct()}")
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        isTtsSpeaking = true
-                    }
-                    override fun onDone(utteranceId: String?) {
-                        completeSpeech(utteranceId, true)
-                    }
-                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                        completeSpeech(utteranceId,false)
-                    }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        completeSpeech(utteranceId, false)
-                    }
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        completeSpeech(utteranceId, false)
-                    }
-                })
-            }
-        }
-        startChatTtsWorker()
-    }
-
-    private fun detectSpeechLocale(text: String): Locale {
-        val lower = text.lowercase(Locale.ROOT)
-        var uk=0
-        var ru=0
-        var balance=0
-        for (c in lower) when(c) {
-            'і','ї','ґ','є' -> uk=1
-            'ы','э','ъ','ё' -> ru=1
-            in 'а'..'я' -> balance++
-            in 'a'..'z' -> balance--
-        }
-        val marker = if (uk==0 && ru==0 && lower.any { it in 'а'..'я' } &&
-            lower.split(Regex("[^а-я']+")).any { it in UKRAINIAN_MARKER_WORDS }) 1 else 0
-        return when(MotoCore.voice(uk,ru,marker,balance)) {
-            2 -> Locale("uk","UA")
-            1 -> Locale("ru","RU")
-            else -> Locale.US
-        }
-    }
-
-    private fun speakWithDetectedLanguage(text: String, detectSourceText: String, utteranceId: String) {
-        val engine = tts ?: return
-        if (!ttsReady) return
-        val target = detectSpeechLocale(detectSourceText)
-        val res = engine.setLanguage(target)
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Fallback gracefully if a voice pack isn't installed on the device
-            val fallback = if (target.language == "uk") Locale("ru", "RU") else Locale.US
-            engine.setLanguage(fallback)
-        }
-        isTtsSpeaking = true
-        engine.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
-    }
-
-    private suspend fun speakAndWait(text: String, locale: Locale, utteranceId: String) {
-        val engine = tts ?: return
-        if (!ttsReady || text.isBlank()) return
-        val res = engine.setLanguage(locale)
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            val fallback = if (locale.language == "uk") Locale("ru", "RU") else Locale.US
-            engine.setLanguage(fallback)
-        }
-        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        pendingSpeech[utteranceId] = done
-        isTtsSpeaking = true
-        val demo = demoJob?.isActive == true
-        if(demo) android.util.Log.i("MotoCheck","start ${utteranceId.take(6)} target=${locale.language} voice=${engine.voice?.locale?.language} status=$res")
-        try {
-            if(engine.speak(text,TextToSpeech.QUEUE_ADD,null,utteranceId) == TextToSpeech.ERROR)
-                completeSpeech(utteranceId,false)
-            val ok = kotlinx.coroutines.withTimeoutOrNull(15000L) { done.await() }
-            if(ok==null) { engine.stop(); isTtsSpeaking=false }
-            if(demo) android.util.Log.i("MotoCheck","end ${utteranceId.take(6)} ok=$ok")
-        } finally { pendingSpeech.remove(utteranceId) }
+        ttsController.init()
     }
 
     override fun onPause() {
@@ -594,21 +490,17 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun stopDemo() {
-        if(demoJob?.isActive==true) {
-            demoJob?.cancel()
-            tts?.stop()
-            isTtsSpeaking=false
-        }
+        ttsController.stopDemo()
     }
 
     private fun previewSpeech() {
-        android.util.Log.i("MotoCheck","test ready=$ttsReady chat=${chatJob?.isActive} recording=${rtmpCamera?.isRecording} speaking=$isTtsSpeaking")
-        if(!ttsReady) {
-            val note=when(Locale.getDefault().language) {
-                "uk" -> "Голос недоступний. Перевірте мовні пакети Google TTS."
-                "ru" -> "Голос недоступен. Проверьте языковые пакеты Google TTS."
-                else -> "Voice unavailable. Check the Google TTS voice packs."
-            }
+        android.util.Log.i("MotoCheck","test ready=${ttsController.isReady} chat=${chatJob?.isActive} recording=${rtmpCamera?.isRecording} speaking=${ttsController.isSpeaking}")
+        if(!ttsController.isReady) {
+            val note=localized(
+                "Голос недоступен. Проверьте языковые пакеты Google TTS.",
+                "Голос недоступний. Перевірте мовні пакети Google TTS.",
+                "Voice unavailable. Check the Google TTS voice packs."
+            )
             AlertDialog.Builder(this).setMessage(note).setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton("Google TTS") { _,_ ->
                     runCatching { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts")) }
@@ -617,150 +509,24 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
             initTts()
             return
         }
-        if (demoJob?.isActive == true) {
-            demoJob?.cancel()
-            tts?.stop()
-            isTtsSpeaking=false
+        if (ttsController.isDemoActive()) {
+            ttsController.stopDemo()
             return
         }
-        if (isTtsSpeaking || rtmpCamera?.isRecording==true || rtmpCamera?.isStreaming==true || isTestStreaming || ScreenStreamService.isStreamingScreen) {
-            Toast.makeText(this, "TTS: " + when(Locale.getDefault().language){
-                "uk" -> "Перевірте голоси та закрийте активний чат або трансляцію"
-                "ru" -> "Проверьте голоса и закройте активный чат или трансляцию"
-                else -> "Check voices and close any active chat or stream"
-            }, Toast.LENGTH_LONG).show()
+        if (ttsController.isSpeaking || rtmpCamera?.isRecording==true || rtmpCamera?.isStreaming==true || isTestStreaming || ScreenStreamService.isStreamingScreen) {
+            Toast.makeText(this, "TTS: " + localized(
+                "Проверьте голоса и закройте активный чат или трансляцию",
+                "Перевірте голоси та закрийте активний чат або трансляцію",
+                "Check voices and close any active chat or stream"
+            ), Toast.LENGTH_LONG).show()
             return
         }
-        demoJob = lifecycleScope.launch {
-            delay(50)
-            for ((n,msg) in listOf(
-                LiveChatMessage("1","@Alex","Привет! Как слышно?"),
-                LiveChatMessage("2","@Софія","Дякую, звук чудовий!"),
-                LiveChatMessage("3","@Іван","Hello! The sound is clear.")
-            ).withIndex()) {
-                if (rtmpCamera?.isStreaming==true || rtmpCamera?.isRecording==true) break
-                if(n>0) delay(4500L)
-                readComment(msg,true)
-            }
-        }
+        ttsController.startDemo { rtmpCamera?.isStreaming == true || rtmpCamera?.isRecording == true }
     }
 
-    private fun startChatTtsWorker() {
-        chatTtsJob?.cancel()
-        chatTtsJob = lifecycleScope.launch {
-            while (isActive) {
-                val nextMsg = synchronized(chatTtsQueue) {
-                    if (chatTtsQueue.isNotEmpty()) chatTtsQueue.removeFirst() else null
-                }
-                if (nextMsg == null) {
-                    wakeChat.receive()
-                    continue
-                }
-                if (!profile.chatTtsEnabled || !ttsReady) {
-                    continue
-                }
+    private fun enqueueChatForTts(msg: LiveChatMessage) = ttsController.enqueue(msg)
 
-                if (!nextMsg.fresh(SystemClock.elapsedRealtime())) continue
-                demoJob?.join()
-                // Wait until any previous TTS utterance finishes
-                val speakWaitStart = SystemClock.elapsedRealtime()
-                while (isActive && isTtsSpeaking && SystemClock.elapsedRealtime() - speakWaitStart < 12_000L) {
-                    delay(150L)
-                }
-
-                // Wait until streamer stops speaking (1.5s silence) OR 5-second timeout expires
-                val waitStart = SystemClock.elapsedRealtime()
-                while (isActive && SystemClock.elapsedRealtime() - waitStart < CHAT_TTS_WAIT_TIMEOUT_MS) {
-                    val sinceSpeech = SystemClock.elapsedRealtime() - lastSpeechElapsedMs
-                    if (lastSpeechElapsedMs == 0L || sinceSpeech >= SPEECH_SILENCE_MS) {
-                        break
-                    }
-                    delay(200L)
-                }
-
-                if (!profile.chatTtsEnabled || !ttsReady) continue
-
-                if (!nextMsg.fresh(SystemClock.elapsedRealtime())) continue
-                readComment(nextMsg.message, false, nextMsg)
-                // 4.5 second pause before reading the next comment
-                delay(4500L)
-            }
-        }
-    }
-
-    private suspend fun readComment(nextMsg:LiveChatMessage,demo:Boolean, entry: SpeechEntry<LiveChatMessage>? = null) {
-        // Detect language strictly from the message text itself (independent of author nickname!)
-        val rawMessage = nextMsg.message.trim()
-        if (rawMessage.isBlank()) return
-        val msgLocale = detectSpeechLocale(rawMessage)
-        val linkWord = when (msgLocale.language) {
-            "uk" -> "посилання"
-            "en" -> "link"
-            else -> "ссылка"
-        }
-        val writesWord = when (msgLocale.language) {
-            "uk" -> "пише"
-            "en" -> "writes"
-            else -> "пишет"
-        }
-        val cleanText = rawMessage
-            .replace(Regex("https?://\\S+"), linkWord)
-            .trim()
-            .take(180)
-        if (cleanText.isBlank()) return
-
-        val authorClean = nextMsg.author.trim().trimStart('@').trim()
-        if (authorClean.isNotBlank()) {
-            val authorLocale = detectSpeechLocale(authorClean)
-            if (authorLocale.language == msgLocale.language) {
-                speakAndWait("$authorClean $writesWord", msgLocale, "chat_a_${System.currentTimeMillis()}")
-            } else {
-                // Speak nickname in its own language, then "пишет/пише/writes" in message language
-                speakAndWait(authorClean, authorLocale, "chat_n_${System.currentTimeMillis()}")
-                if (!demo && (!profile.chatTtsEnabled || entry?.fresh(SystemClock.elapsedRealtime()) == false)) return
-                speakAndWait(writesWord, msgLocale, "chat_w_${System.currentTimeMillis()}")
-            }
-            if (!demo && (!profile.chatTtsEnabled || entry?.fresh(SystemClock.elapsedRealtime()) == false)) return
-            // 1.0 second pause between "<author> пишет" and the actual comment text
-            delay(1000L)
-        }
-
-        if (!demo && (!profile.chatTtsEnabled || entry?.fresh(SystemClock.elapsedRealtime()) == false)) return
-        speakAndWait(cleanText, msgLocale, "chat_m_${System.currentTimeMillis()}")
-    }
-
-    private fun enqueueChatForTts(msg: LiveChatMessage) {
-        if (!profile.chatTtsEnabled) return
-        val age = if (msg.sentAtMs > 0) (System.currentTimeMillis() - msg.sentAtMs).coerceAtLeast(0L) else 0L
-        if (age >= 30000) return
-        synchronized(chatTtsQueue) {
-            while (chatTtsQueue.size >= 20) {
-                chatTtsQueue.removeFirst()
-            }
-            chatTtsQueue.addLast(SpeechEntry(msg, SystemClock.elapsedRealtime() - age))
-            wakeChat.trySend(Unit)
-        }
-    }
-
-    private fun attachSpeechDetector(cam: RtmpCamera2) {
-        // Ultra-lightweight read-only VAD (zero allocations, zero PCM modification)
-        cam.setCustomAudioEffect(object : CustomAudioEffect() {
-            override fun process(pcmBuffer: ByteArray): ByteArray {
-                var i = 0
-                val len = pcmBuffer.size - 1
-                while (i < len) {
-                    val sample = ((pcmBuffer[i + 1].toInt() shl 8) or (pcmBuffer[i].toInt() and 0xFF)).toShort().toInt()
-                    val abs = if (sample < 0) -sample else sample
-                    if (abs > SPEECH_THRESHOLD) {
-                        lastSpeechElapsedMs = SystemClock.elapsedRealtime()
-                        break
-                    }
-                    i += 32
-                }
-                return pcmBuffer
-            }
-        })
-    }
+    private fun attachSpeechDetector(cam: RtmpCamera2) = ttsController.attachSpeechDetector(cam)
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupDonationWidget() {
@@ -810,16 +576,16 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
 
         // Speak donation message via TTS in detected language (RU / UK / EN)
-        if (profile.ttsAlertsEnabled && ttsReady) {
+        if (profile.ttsAlertsEnabled && ttsController.isReady) {
             val cleanAuthor = author.trim().trimStart('@').trim()
-            val lang = detectSpeechLocale(message.ifBlank { cleanAuthor }).language
+            val lang = ttsController.detectSpeechLocale(message.ifBlank { cleanAuthor }).language
             val sentWord = when (lang) {
                 "uk" -> "надіслав"
                 "en" -> "sent"
                 else -> "отправил"
             }
             val spoken = "$cleanAuthor $sentWord $amount. $message"
-            speakWithDetectedLanguage(spoken, message.ifBlank { cleanAuthor }, "donate_${System.currentTimeMillis()}")
+            ttsController.speakWithDetectedLanguage(spoken, message.ifBlank { cleanAuthor }, "donate_${System.currentTimeMillis()}")
         }
 
         alertHideJob = lifecycleScope.launch {
@@ -1315,9 +1081,18 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun showFilterDialog() {
+        val localizedFilters = arrayOf(
+            localized("Без фильтра", "Без фільтра", "No filter"),
+            localized("Бьюти (сглаживание)", "Б'юті (згладжування)", "Beauty (smooth)"),
+            localized("Чёткость", "Чіткість", "Sharpen"),
+            localized("Чёрно-белый", "Чорно-білий", "Black & White"),
+            localized("Сепия", "Сепія", "Sepia"),
+            localized("Контраст", "Контраст", "Contrast"),
+            localized("Тёплый свет", "Тепле світло", "Warm light")
+        )
         AlertDialog.Builder(this)
-            .setTitle("Видеофильтр камеры")
-            .setSingleChoiceItems(filterNames, currentFilterIdx) { d, which ->
+            .setTitle(localized("Видеофильтр камеры", "Відеофільтр камери", "Camera Video Filter"))
+            .setSingleChoiceItems(localizedFilters, currentFilterIdx) { d, which ->
                 currentFilterIdx = which
                 applyFilter(which)
                 d.dismiss()
@@ -1327,11 +1102,15 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun showThemeDialog() {
         val themes = StreamOverlayTheme.entries
-        val labels = themes.map { it.titleRu }.toTypedArray()
+        val labels = themes.map { it.localizedTitle() }.toTypedArray()
         val checkedIdx = themes.indexOf(currentTheme).coerceAtLeast(0)
-        val gamesLabel = if (profile.interactiveGamesEnabled) "🎮 Игры: ВКЛ ✓" else "🎮 Игры: ВЫКЛ"
+        val gamesLabel = if (profile.interactiveGamesEnabled) {
+            localized("🎮 Игры: ВКЛ ✓", "🎮 Ігри: УВІМК ✓", "🎮 Games: ON ✓")
+        } else {
+            localized("🎮 Игры: ВЫКЛ", "🎮 Ігри: ВИМК", "🎮 Games: OFF")
+        }
         AlertDialog.Builder(this)
-            .setTitle("Темы и Игры со зрителями")
+            .setTitle(localized("Темы и Игры со зрителями", "Теми та Ігри з глядачами", "Themes & Viewer Games"))
             .setSingleChoiceItems(labels, checkedIdx) { d, which ->
                 val chosen = themes[which]
                 currentTheme = chosen
@@ -1342,9 +1121,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 Toast.makeText(
                     this,
                     when {
-                        chosen == StreamOverlayTheme.NONE -> "Оформление отключено"
-                        chosen.isWinter -> "Тема: ${chosen.titleRu}\n❄️ Кнопка-подсказка снежков активна (❤️ или «снег» в чат)"
-                        else -> "Тема: ${chosen.titleRu}"
+                        chosen == StreamOverlayTheme.NONE -> localized("Оформление отключено", "Оформлення вимкнено", "Theme overlay disabled")
+                        chosen.isWinter -> "${chosen.localizedTitle()}\n" + localized(
+                            "❄️ Кнопка-подсказка снежков активна (❤️ или «снег» в чат)",
+                            "❄️ Підказка сніжків активна (❤️ або «сніг» у чат)",
+                            "❄️ Snowball badge active (❤️ or type snow in chat)"
+                        )
+                        else -> chosen.localizedTitle()
                     },
                     Toast.LENGTH_SHORT
                 ).show()
@@ -1357,9 +1140,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 Toast.makeText(
                     this,
                     if (profile.interactiveGamesEnabled)
-                        "🎮 Игры ВКЛ: лайки и слова «снег/снежок/сердце/помидор/огонь» в чате!"
+                        localized(
+                            "🎮 Игры ВКЛ: лайки и слова «снег/снежок/сердце/помидор/огонь» в чате!",
+                            "🎮 Ігри УВІМК: лайки та слова «сніг/сніжок/серце/помідор/вогонь» у чаті!",
+                            "🎮 Games ON: likes and chat triggers (snow, heart, tomato, fire)!"
+                        )
                     else
-                        "🎮 Интерактивные игры ВЫКЛ",
+                        localized("🎮 Интерактивные игры ВЫКЛ", "🎮 Інтерактивні ігри ВИМК", "🎮 Interactive games OFF"),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1386,13 +1173,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         triggerCelebration(LikeQueue.levels[i])
                     }.show()
             }
-            .setNegativeButton("❄️ Тест снежка") { _, _ ->
+            .setNegativeButton(localized("❄️ Тест снежка", "❄️ Тест сніжка", "❄️ Test snowball")) { _, _ ->
                 if (!profile.interactiveGamesEnabled) {
                     profile = profile.copy(interactiveGamesEnabled = true)
                     MotoTubeApp.instance.store.saveStreamProfile(profile)
                     applyFilter(currentFilterIdx)
                 }
-                triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, "Зритель")
+                triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, localized("Зритель", "Глядач", "Viewer"))
             }
             .show()
     }
@@ -1705,14 +1492,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun resetSpeech() {
-        stopDemo()
-        chatTtsJob?.cancel()
-        synchronized(chatTtsQueue) { chatTtsQueue.clear() }
-        pendingSpeech.values.forEach { it.cancel() }
-        pendingSpeech.clear()
-        tts?.stop()
-        isTtsSpeaking = false
-        startChatTtsWorker()
+        ttsController.reset()
     }
 
     private fun connectLiveChat(videoId: String) {
@@ -1868,9 +1648,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 MotoTubeApp.instance.store.saveStreamProfile(profile)
                 updateChatHeaderLabel()
             }
-            if (!ttsReady) {
+            if (!ttsController.isReady) {
                 initTts()
-                Toast.makeText(this, "Инициализация голоса TTS… Попробуйте ещё раз через 1 сек", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, localized(
+                    "Инициализация голоса TTS… Попробуйте ещё раз через 1 сек",
+                    "Ініціалізація голосу TTS… Спробуйте ще раз через 1 сек",
+                    "Initializing TTS voice… Try again in 1 sec"
+                ), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val samples = listOf(
@@ -2060,10 +1844,8 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         timerJob?.cancel()
         chatJob?.cancel()
         likePollJob?.cancel()
-        chatTtsJob?.cancel()
         alertHideJob?.cancel()
-        tts?.stop()
-        tts?.shutdown()
+        ttsController.release()
         b.wvDonationWidget.destroy()
         super.onDestroy()
     }
@@ -2071,16 +1853,5 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     companion object {
         // Serialize release and reopen even across Activity recreation.
         private val cameraExecutor = Executors.newSingleThreadExecutor()
-        private const val SPEECH_THRESHOLD = 2400
-        private const val SPEECH_SILENCE_MS = 1500L
-        private const val CHAT_TTS_WAIT_TIMEOUT_MS = 5000L
-
-        private val UKRAINIAN_MARKER_WORDS = setOf(
-            "що", "це", "але", "вже", "дуже", "треба", "дякую", "ласка",
-            "гарно", "гарний", "чудово", "також", "чому", "який", "яка",
-            "яке", "такий", "така", "таке", "десь", "хто", "хтось", "щось",
-            "трохи", "мабуть", "напевно", "добре", "файно", "смачного",
-            "будь", "нема", "мов", "аби", "адже", "бо", "чи", "ще"
-        )
     }
 }

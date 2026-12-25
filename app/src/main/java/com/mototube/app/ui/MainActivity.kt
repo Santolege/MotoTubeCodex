@@ -363,7 +363,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.language_btn) { _, _ -> showLanguageDialog() }
             .setNeutralButton(R.string.open_github) { _, _ ->
                 runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Santolege/MotoTube")))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Santolege/MotoTubeCodex")))
                 }
             }
             .setNegativeButton(R.string.close, null)

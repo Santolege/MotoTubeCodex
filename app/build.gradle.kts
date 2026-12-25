@@ -12,8 +12,8 @@ android {
         minSdk = 23
         targetSdk = 34
         testInstrumentationRunner = "com.mototube.app.OverlayChecks"
-        versionCode = 20
-        versionName = "1.6.10"
+        versionCode = 21
+        versionName = "1.6.11"
 
         vectorDrawables.useSupportLibrary = true
     }

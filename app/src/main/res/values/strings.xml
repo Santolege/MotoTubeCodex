@@ -43,7 +43,7 @@
     <string name="cat_news">News</string>
     <string name="cat_sports">Sports</string>
     <string name="about_title">About MotoTubeCodex</string>
-    <string name="about_body">Fast YouTube client &amp; Live Streaming Studio optimized for legacy Android 6.0+ smartphones.\n\nAuthor: Santolege\nVersion: %1$s\nYear: 2026\nLicense: MIT License\nRepository: github.com/Santolege/MotoTube</string>
+    <string name="about_body">Fast YouTube client &amp; Live Streaming Studio optimized for Motorola &amp; Android Go smartphones (Android 6.0+).\n\nAuthor: Santolege\nVersion: %1$s\nYear: 2026\nLicense: MIT License\nRepository: github.com/Santolege/MotoTubeCodex</string>
     <string name="language_btn">Language</string>
     <string name="language_title">App Language</string>
     <string name="lang_system">System default</string>

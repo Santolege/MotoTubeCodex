@@ -43,7 +43,7 @@
     <string name="cat_news">Новости</string>
     <string name="cat_sports">Спорт</string>
     <string name="about_title">О программе MotoTubeCodex</string>
-    <string name="about_body">Быстрый YouTube-клиент и студия онлайн-стриминга для старых смартфонов на Android 6.0+.\n\nАвтор: Santolege\nВерсия: %1$s\nГод: 2026\nЛицензия: MIT License\nРепозиторий: github.com/Santolege/MotoTube</string>
+    <string name="about_body">Быстрый YouTube-клиент и студия онлайн-стриминга для Motorola и смартфонов на Android Go (Android 6.0+).\n\nАвтор: Santolege\nВерсия: %1$s\nГод: 2026\nЛицензия: MIT License\nРепозиторий: github.com/Santolege/MotoTubeCodex</string>
     <string name="language_btn">Язык</string>
     <string name="language_title">Язык интерфейса</string>
     <string name="lang_system">Системный</string>

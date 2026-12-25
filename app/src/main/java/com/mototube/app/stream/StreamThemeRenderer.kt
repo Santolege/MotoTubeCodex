@@ -18,17 +18,21 @@ import kotlin.random.Random
 enum class StreamOverlayTheme(
     val id: String,
     val titleRu: String,
+    val titleUk: String,
+    val titleEn: String,
     val isAnimated: Boolean,
     val isWinter: Boolean = false
 ) {
-    NONE("none", "Без оформления (Выкл)", false, false),
-    NEW_YEAR_SPRUCE_SNOW("ny_spruce_snow", "🎄 Еловые ветки, игрушки и мелкий снег", true, true),
-    NEW_YEAR_SNOWFLAKES("ny_snowflakes", "❄️ Снежная метель (летящие снежинки)", true, true),
-    NEW_YEAR_GARLAND("ny_garland", "✨ Новогодняя гирлянда и золотые искры", true, true),
-    NEW_YEAR_INTERACTIVE_DRIFT("ny_interactive_drift", "⛄ Интерактивный сугроб (смахивай рукой!)", true, true),
-    NEON_CYBER("neon_cyber", "🎮 Неон / Киберпанк (пульсация)", true, false),
-    FIRE_LIVE("fire_live", "🔥 Огненный эфир (искры снизу)", true, false),
-    CINEMA_FRAME("cinema_frame", "🎬 Студийная рамка (видоискатель)", false, false);
+    NONE("none", "Без оформления (Выкл)", "Без оформлення (Вимк)", "No theme (Off)", false, false),
+    NEW_YEAR_SPRUCE_SNOW("ny_spruce_snow", "🎄 Еловые ветки, игрушки и мелкий снег", "🎄 Ялинкові гілки, іграшки та сніг", "🎄 Spruce branches, ornaments & snow", true, true),
+    NEW_YEAR_SNOWFLAKES("ny_snowflakes", "❄️ Снежная метель (летящие снежинки)", "❄️ Снігова хуртовина (сніжинки)", "❄️ Snowflakes blizzard & frost", true, true),
+    NEW_YEAR_GARLAND("ny_garland", "✨ Новогодняя гирлянда и золотые искры", "✨ Новорічна гірлянда та золоті іскри", "✨ Festive garland & gold sparkles", true, true),
+    NEW_YEAR_INTERACTIVE_DRIFT("ny_interactive_drift", "⛄ Интерактивный сугроб (смахивай рукой!)", "⛄ Інтерактивний замет (змахуй рукою!)", "⛄ Interactive snowdrift (wave hand!)", true, true),
+    NEON_CYBER("neon_cyber", "🎮 Неон / Киберпанк (пульсация)", "🎮 Неон / Кіберпанк (пульсація)", "🎮 Neon / Cyberpunk (pulsing)", true, false),
+    FIRE_LIVE("fire_live", "🔥 Огненный эфир (искры снизу)", "🔥 Вогняний ефір (іскри знизу)", "🔥 Fire Live (rising embers)", true, false),
+    CINEMA_FRAME("cinema_frame", "🎬 Студийная рамка (видоискатель)", "🎬 Студійна рамка (видошукач)", "🎬 Studio cinema viewfinder", false, false);
+
+    fun localizedTitle(): String = localized(titleRu, titleUk, titleEn)
 
     companion object {
         fun fromId(id: String?): StreamOverlayTheme =
@@ -897,10 +901,12 @@ class StreamThemeRenderer(
         c.drawCircle(iconCx, iconCy, iconR, p)
         p.shader = null
 
-        // Text lines
+        // Text lines (localized RU / UK / EN)
         val textX = left + 51f * s
-        c.drawText("КИНЬ СНЕЖОК!", textX, top + 24f * s, badgeTitlePaint)
-        c.drawText("Жми ❤️ или пиши ❄️ / снег", textX, top + 42.5f * s, badgeSubPaint)
+        val badgeTitle = localized("КИНЬ СНЕЖОК!", "КИНЬ СНІЖОК!", "THROW SNOWBALL!")
+        val badgeSub = localized("Жми ❤️ или пиши ❄️ / снег", "Тисни ❤️ або пиши ❄️ / сніг", "Tap ❤️ or type ❄️ / snow")
+        c.drawText(badgeTitle, textX, top + 24f * s, badgeTitlePaint)
+        c.drawText(badgeSub, textX, top + 42.5f * s, badgeSubPaint)
 
         cachedBadgeBitmap = bmp
         return bmp
