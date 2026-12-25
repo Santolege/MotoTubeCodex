@@ -23,6 +23,7 @@ class ScreenStreamService : Service() {
     private var adaptive=false
     private var recoverySeconds = 180
     private var youtube = false
+    private var bufferAudio = false
     private var videoId:String?=null
     private fun alert(msg:String) {
         pulse(this)
@@ -52,6 +53,7 @@ class ScreenStreamService : Service() {
                 sessionId = sessions.reserve()
                 micMuted = intent.getBooleanExtra(EXTRA_MUTED, true)
                 adaptive=intent.getBooleanExtra("adaptive",false)
+                bufferAudio = intent.getBooleanExtra("bufferAudio", false)
                 recoverySeconds = intent.getIntExtra("recoverySeconds", 180)
                 youtube = intent.getBooleanExtra("youtube", false)
                 videoId=intent.getStringExtra("monitorId")
@@ -107,10 +109,12 @@ class ScreenStreamService : Service() {
             rtmpDisplay = display
             val av = AvMonitor()
             display.setRecordController(av)
-            display.setTimestampMode(TimestampMode.CLOCK, TimestampMode.CLOCK)
+            val tsMode = if (bufferAudio) TimestampMode.BUFFER else TimestampMode.CLOCK
+            val sampleRate = if (bufferAudio) 44100 else 48000
+            display.setTimestampMode(tsMode, tsMode)
             display.setIntentResult(resultCode, data)
             val dpi = resources.displayMetrics.densityDpi
-            val prepared = display.prepareAudio(MediaRecorder.AudioSource.VOICE_RECOGNITION, aBitrate, 48000, true, false, false) &&
+            val prepared = display.prepareAudio(MediaRecorder.AudioSource.VOICE_RECOGNITION, aBitrate, sampleRate, true, false, false) &&
                 display.prepareVideo(width, height, fps, vBitrate, 0, dpi)
             if (prepared) {
                 isStreamingScreen = true

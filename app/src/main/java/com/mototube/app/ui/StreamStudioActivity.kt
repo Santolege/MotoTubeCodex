@@ -283,6 +283,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 putExtra(ScreenStreamService.EXTRA_HEIGHT, profile.height)
                 putExtra(ScreenStreamService.EXTRA_FPS, profile.fps)
                 putExtra("adaptive",profile.adaptiveBitrate)
+                putExtra("bufferAudio", profile.bufferAudioMode)
                 putExtra("recoverySeconds", profile.recoverySeconds)
                 putExtra("youtube", isYouTube(fullUrl))
                 putExtra(ScreenStreamService.EXTRA_V_BITRATE, profile.videoBitrateKbps * 1024)
@@ -1051,11 +1052,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         val rotation = CameraHelper.getCameraOrientation(this)
         avMonitor.resetClock()
-        cam.setTimestampMode(TimestampMode.CLOCK, TimestampMode.CLOCK)
+        val tsMode = if (profile.bufferAudioMode) TimestampMode.BUFFER else TimestampMode.CLOCK
+        val sampleRate = if (profile.bufferAudioMode) 44100 else 48000
+        cam.setTimestampMode(tsMode, tsMode)
         val audioOk = cam.prepareAudio(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             profile.audioBitrateKbps * 1024,
-            48000,
+            sampleRate,
             true,
             false,
             false
@@ -1165,11 +1168,13 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         val rotation = CameraHelper.getCameraOrientation(this)
         avMonitor.resetClock()
-        cam.setTimestampMode(TimestampMode.CLOCK, TimestampMode.CLOCK)
+        val tsMode = if (profile.bufferAudioMode) TimestampMode.BUFFER else TimestampMode.CLOCK
+        val sampleRate = if (profile.bufferAudioMode) 44100 else 48000
+        cam.setTimestampMode(tsMode, tsMode)
         val audioOk = cam.prepareAudio(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             profile.audioBitrateKbps * 1024,
-            48000,
+            sampleRate,
             true,
             false,
             false
@@ -1285,8 +1290,10 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
             if (!cam.isStreaming) {
                 val rotation = CameraHelper.getCameraOrientation(this)
                 avMonitor.resetClock()
-                cam.setTimestampMode(TimestampMode.CLOCK, TimestampMode.CLOCK)
-                if (!cam.prepareAudio(MediaRecorder.AudioSource.VOICE_RECOGNITION, profile.audioBitrateKbps * 1024, 48000, true, false, false) ||
+                val tsMode = if (profile.bufferAudioMode) TimestampMode.BUFFER else TimestampMode.CLOCK
+                val sampleRate = if (profile.bufferAudioMode) 44100 else 48000
+                cam.setTimestampMode(tsMode, tsMode)
+                if (!cam.prepareAudio(MediaRecorder.AudioSource.VOICE_RECOGNITION, profile.audioBitrateKbps * 1024, sampleRate, true, false, false) ||
                     !cam.prepareVideo(profile.width, profile.height, profile.fps, profile.videoBitrateKbps * 1024, rotation)
                 ) {
                     Toast.makeText(this, "Не удалось подготовить запись", Toast.LENGTH_SHORT).show()
@@ -1804,6 +1811,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         })
 
         db.cbAbr.isChecked = profile.adaptiveBitrate
+        db.cbBufferAudio.isChecked = profile.bufferAudioMode
         db.etRecoverySeconds.setText(profile.recoverySeconds.toString())
         db.cbLandscape.isChecked = profile.landscape
         db.etDonationUrl.setText(profile.donationWidgetUrl)
@@ -1829,6 +1837,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     videoBitrateKbps = 500 + db.sbBitrate.progress * 500,
                     audioBitrateKbps = audioOptions[db.spAudioBitrate.selectedItemPosition],
                     adaptiveBitrate = db.cbAbr.isChecked,
+                    bufferAudioMode = db.cbBufferAudio.isChecked,
                     recoverySeconds = (db.etRecoverySeconds.text.toString().toIntOrNull() ?: 180).coerceIn(30, 600),
                     landscape = db.cbLandscape.isChecked,
                     chatVideoId = parsedChatId,

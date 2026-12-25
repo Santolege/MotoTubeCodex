@@ -82,5 +82,6 @@ data class StreamProfile(
     val chatTtsEnabled: Boolean = true,
     val overlayThemeId: String = "none",
     val rememberKey: Boolean = true,
-    val interactiveGamesEnabled: Boolean = true
+    val interactiveGamesEnabled: Boolean = true,
+    val bufferAudioMode: Boolean = false
 )

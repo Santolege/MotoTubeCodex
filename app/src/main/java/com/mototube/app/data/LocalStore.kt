@@ -135,7 +135,8 @@ class LocalStore(context: Context) {
                     ttsAlertsEnabled = o.optBoolean("ttsAlertsEnabled", true),
                     chatTtsEnabled = o.optBoolean("chatTtsEnabled", true),
                     overlayThemeId = o.optString("overlayThemeId", "none"),
-                    interactiveGamesEnabled = o.optBoolean("interactiveGamesEnabled", true)
+                    interactiveGamesEnabled = o.optBoolean("interactiveGamesEnabled", true),
+                    bufferAudioMode = o.optBoolean("bufferAudioMode", false)
                 )
             }
         }
@@ -170,6 +171,7 @@ class LocalStore(context: Context) {
             put("chatTtsEnabled", p.chatTtsEnabled)
             put("overlayThemeId", p.overlayThemeId)
             put("interactiveGamesEnabled", p.interactiveGamesEnabled)
+            put("bufferAudioMode", p.bufferAudioMode)
         }
         if ((prefs.contains(KEY_STREAM_PROFILE) && Vault.read(prefs, KEY_STREAM_PROFILE) == null) ||
             !Vault.write(prefs, KEY_STREAM_PROFILE, o.toString())) {

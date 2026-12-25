@@ -229,6 +229,14 @@
             android:textSize="13sp" />
 
         <CheckBox
+            android:id="@+id/cbBufferAudio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Аудио BUFFER 44.1 кГц (если звук хрипит на YouTube)"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <CheckBox
             android:id="@+id/cbLandscape"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

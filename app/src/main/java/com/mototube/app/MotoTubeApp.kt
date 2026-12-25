@@ -35,6 +35,16 @@ class MotoTubeApp : Application() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        runCatching { com.bumptech.glide.Glide.get(this).trimMemory(level) }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { com.bumptech.glide.Glide.get(this).clearMemory() }
+    }
+
     companion object {
         lateinit var instance: MotoTubeApp
             private set

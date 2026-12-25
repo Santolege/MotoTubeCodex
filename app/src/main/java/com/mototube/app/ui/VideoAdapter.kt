@@ -49,6 +49,7 @@ class VideoAdapter(
             Glide.with(b.ivThumb)
                 .load(item.thumbnailUrl)
                 .format(DecodeFormat.PREFER_RGB_565)
+                .override(480, 270)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                 .centerCrop()
                 .into(b.ivThumb)
