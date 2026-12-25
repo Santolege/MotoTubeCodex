@@ -118,8 +118,11 @@ class MainActivity : AppCompatActivity() {
         buildCategoryChips()
     }
 
+    private val categoryChipViews = LinkedHashMap<String, TextView>()
+
     private fun buildCategoryChips() {
         b.categoryContainer.removeAllViews()
+        categoryChipViews.clear()
         val dp = resources.displayMetrics.density
         categorySpecs.forEach { (key, labelRes) ->
             val tv = TextView(this).apply {
@@ -132,21 +135,29 @@ class MainActivity : AppCompatActivity() {
                 )
                 lp.marginEnd = (8 * dp).toInt()
                 layoutParams = lp
-                val isSelected = key == selectedCategory
                 setBackgroundResource(R.drawable.bg_pill_button)
-                backgroundTintList = android.content.res.ColorStateList.valueOf(
-                    if (isSelected) Color.WHITE else Color.parseColor("#272727")
-                )
-                setTextColor(if (isSelected) Color.parseColor("#0F0F0F") else Color.WHITE)
                 setOnClickListener {
                     if (selectedCategory != key) {
                         selectedCategory = key
-                        buildCategoryChips()
+                        updateCategoryChips()
                         loadHomeFeed(key)
                     }
                 }
             }
+            categoryChipViews[key] = tv
             b.categoryContainer.addView(tv)
+        }
+        updateCategoryChips()
+    }
+
+    private fun updateCategoryChips() {
+        val selectedBg = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        val normalBg = android.content.res.ColorStateList.valueOf(Color.parseColor("#272727"))
+        val selectedText = Color.parseColor("#0F0F0F")
+        categoryChipViews.forEach { (key, tv) ->
+            val isSelected = key == selectedCategory
+            tv.backgroundTintList = if (isSelected) selectedBg else normalBg
+            tv.setTextColor(if (isSelected) selectedText else Color.WHITE)
         }
     }
 

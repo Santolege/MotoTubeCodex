@@ -146,6 +146,32 @@ class StreamThemeRenderer(
     }
 
     private val rectF = RectF()
+    private val tmpPath = Path()
+    private val snowWavePath = Path()
+    private val spriteMatrix = android.graphics.Matrix()
+    private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    // Pre-rendered HD sprites (64x64) so falling snowflakes & badge icon render in 1 blit instead of 20 drawLine calls
+    private val snowflakeWhiteSprite: Bitmap = buildSnowflakeSprite(Color.WHITE)
+    private val snowflakeIceSprite: Bitmap = buildSnowflakeSprite(Color.parseColor("#D4F1FF"))
+    private val snowflakeBlueSprite: Bitmap = buildSnowflakeSprite(Color.parseColor("#0D47A1"))
+    private var cachedBadgeBitmap: Bitmap? = null
+
+    // Cached screen-space gradients (zero per-frame LinearGradient allocations)
+    private val neonShader: LinearGradient = LinearGradient(
+        0f, 0f, width.toFloat(), height.toFloat(),
+        Color.rgb(255, 0, 128), Color.rgb(0, 229, 255),
+        Shader.TileMode.CLAMP
+    )
+    private val fireGlowShader: LinearGradient = LinearGradient(
+        0f, height.toFloat(), 0f, height * 0.84f,
+        intArrayOf(Color.rgb(255, 61, 0), Color.rgb(255, 145, 0), Color.TRANSPARENT),
+        null,
+        Shader.TileMode.CLAMP
+    )
+    private var lastDriftShaderBand = Int.MIN_VALUE
+    private val driftShaders = arrayOfNulls<LinearGradient>(3)
+
     private var tick = 0
     private var particleDivisor = 1
     @Volatile private var released = false
@@ -549,10 +575,10 @@ class StreamThemeRenderer(
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeWidth = 3.2f * s
             paint.color = Color.argb(145, 115, 168, 208)
-            val cleftPath = Path()
-            cleftPath.moveTo(0f, -cheekR * 0.35f)
-            cleftPath.quadTo(beatX * 5f * s, cheekR * 0.15f, 0f, cheekR * 0.58f)
-            canvas.drawPath(cleftPath, paint)
+            tmpPath.reset()
+            tmpPath.moveTo(0f, -cheekR * 0.35f)
+            tmpPath.quadTo(beatX * 5f * s, cheekR * 0.15f, 0f, cheekR * 0.58f)
+            canvas.drawPath(tmpPath, paint)
             canvas.restore()
 
             // Comic shake lines (( )) on both sides of the twerking hips
@@ -708,20 +734,20 @@ class StreamThemeRenderer(
         rectF.set(cx - headR * 0.92f, cy - 8f * s, cx + headR * 0.92f, cy + 12f * s)
         canvas.drawRoundRect(rectF, 8f * s, 8f * s, paint)
         // Fluttering tail
-        val tailPath = Path()
+        tmpPath.reset()
         if (streamBack) {
-            tailPath.moveTo(cx - headR * 0.45f, cy)
-            tailPath.quadTo(cx - headR * 1.45f, cy - 6f * s + flutter * 0.5f, cx - headR * 2.1f, cy + 6f * s + flutter)
-            tailPath.lineTo(cx - headR * 1.95f, cy + 20f * s + flutter)
-            tailPath.quadTo(cx - headR * 1.3f, cy + 10f * s + flutter * 0.5f, cx - headR * 0.35f, cy + 12f * s)
+            tmpPath.moveTo(cx - headR * 0.45f, cy)
+            tmpPath.quadTo(cx - headR * 1.45f, cy - 6f * s + flutter * 0.5f, cx - headR * 2.1f, cy + 6f * s + flutter)
+            tmpPath.lineTo(cx - headR * 1.95f, cy + 20f * s + flutter)
+            tmpPath.quadTo(cx - headR * 1.3f, cy + 10f * s + flutter * 0.5f, cx - headR * 0.35f, cy + 12f * s)
         } else {
-            tailPath.moveTo(cx + headR * 0.35f, cy + 4f * s)
-            tailPath.quadTo(cx + headR * 0.72f + flutter * 0.4f, cy + 28f * s, cx + headR * 0.55f + flutter, cy + 52f * s)
-            tailPath.lineTo(cx + headR * 0.22f + flutter, cy + 50f * s)
-            tailPath.quadTo(cx + headR * 0.38f + flutter * 0.4f, cy + 26f * s, cx + headR * 0.12f, cy + 8f * s)
+            tmpPath.moveTo(cx + headR * 0.35f, cy + 4f * s)
+            tmpPath.quadTo(cx + headR * 0.72f + flutter * 0.4f, cy + 28f * s, cx + headR * 0.55f + flutter, cy + 52f * s)
+            tmpPath.lineTo(cx + headR * 0.22f + flutter, cy + 50f * s)
+            tmpPath.quadTo(cx + headR * 0.38f + flutter * 0.4f, cy + 26f * s, cx + headR * 0.12f, cy + 8f * s)
         }
-        tailPath.close()
-        canvas.drawPath(tailPath, paint)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
         // Gold stripe on scarf
         paint.color = Color.parseColor("#FFD54F")
         rectF.set(cx - headR * 0.84f, cy - 1f * s, cx + headR * 0.84f, cy + 4f * s)
@@ -758,12 +784,12 @@ class StreamThemeRenderer(
         // Carrot nose
         paint.style = Paint.Style.FILL
         paint.color = Color.parseColor("#FF6D00")
-        val nose = Path()
-        nose.moveTo(cx, cy - r * 0.05f)
-        nose.lineTo(cx + r * 0.62f, cy + r * 0.06f)
-        nose.lineTo(cx, cy + r * 0.15f)
-        nose.close()
-        canvas.drawPath(nose, paint)
+        tmpPath.reset()
+        tmpPath.moveTo(cx, cy - r * 0.05f)
+        tmpPath.lineTo(cx + r * 0.62f, cy + r * 0.06f)
+        tmpPath.lineTo(cx, cy + r * 0.15f)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
 
         // Happy smile
         paint.style = Paint.Style.STROKE
@@ -809,6 +835,77 @@ class StreamThemeRenderer(
     }
 
     // Interactive on-stream call-to-action button badge for viewers when a winter theme is active
+    private fun getOrBuildBadgeBitmap(pillW: Float, pillH: Float): Bitmap {
+        val existing = cachedBadgeBitmap
+        if (existing != null && !existing.isRecycled) return existing
+        val pad = (4f * s).toInt().coerceAtLeast(2)
+        val bw = (pillW + pad * 2).toInt().coerceAtLeast(16)
+        val bh = (pillH + pad * 2 + 4f * s).toInt().coerceAtLeast(16)
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val left = pad.toFloat()
+        val top = pad.toFloat()
+        val right = left + pillW
+        val bottom = top + pillH
+        val corner = pillH * 0.5f
+
+        // Soft drop shadow
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(95, 0, 12, 28)
+        rectF.set(left, top + 3f * s, right, bottom + 3f * s)
+        c.drawRoundRect(rectF, corner, corner, p)
+
+        // Frosted icy-blue glass pill background
+        rectF.set(left, top, right, bottom)
+        p.shader = LinearGradient(
+            left, top, right, bottom,
+            intArrayOf(
+                Color.argb(210, 14, 65, 118),
+                Color.argb(215, 25, 118, 185),
+                Color.argb(210, 13, 71, 130)
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(rectF, corner, corner, p)
+        p.shader = null
+
+        // Top glossy glass highlight strip
+        p.color = Color.argb(55, 255, 255, 255)
+        rectF.set(left + 4f * s, top + 2f * s, right - 4f * s, top + pillH * 0.46f)
+        c.drawRoundRect(rectF, corner * 0.6f, corner * 0.6f, p)
+
+        // Crisp luminous frost rim
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.0f * s
+        p.color = Color.argb(215, 196, 238, 255)
+        rectF.set(left + 1f * s, top + 1f * s, right - 1f * s, bottom - 1f * s)
+        c.drawRoundRect(rectF, corner, corner, p)
+
+        // Left glowing snowball circle
+        val iconCx = left + 27f * s
+        val iconCy = top + pillH * 0.5f
+        val iconR = 16.5f * s
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            iconCx - iconR * 0.25f, iconCy - iconR * 0.25f, iconR * 1.2f,
+            Color.WHITE,
+            Color.parseColor("#90CAF9"),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(iconCx, iconCy, iconR, p)
+        p.shader = null
+
+        // Text lines
+        val textX = left + 51f * s
+        c.drawText("КИНЬ СНЕЖОК!", textX, top + 24f * s, badgeTitlePaint)
+        c.drawText("Жми ❤️ или пиши ❄️ / снег", textX, top + 42.5f * s, badgeSubPaint)
+
+        cachedBadgeBitmap = bmp
+        return bmp
+    }
+
     private fun drawWinterSnowballButtonBadge() {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -823,68 +920,20 @@ class StreamThemeRenderer(
         val pillH = 54f * s
         val cx = w * 0.5f
         val topY = if (width > height) h * 0.11f else h * 0.095f
+        val pad = (4f * s).toInt().coerceAtLeast(2).toFloat()
 
         canvas.save()
         canvas.scale(pulseBoost, pulseBoost, cx, topY + pillH * 0.5f)
 
         val left = cx - pillW * 0.5f
         val right = cx + pillW * 0.5f
-        val bottom = topY + pillH
-        val corner = pillH * 0.5f
+        canvas.drawBitmap(getOrBuildBadgeBitmap(pillW, pillH), left - pad, topY - pad, bitmapPaint)
 
-        // Soft drop shadow
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = Color.argb(95, 0, 12, 28)
-        rectF.set(left, topY + 3f * s, right, bottom + 3f * s)
-        canvas.drawRoundRect(rectF, corner, corner, paint)
-
-        // Frosted icy-blue glass pill background
-        rectF.set(left, topY, right, bottom)
-        paint.shader = LinearGradient(
-            left, topY, right, bottom,
-            intArrayOf(
-                Color.argb(210, 14, 65, 118),
-                Color.argb(215, 25, 118, 185),
-                Color.argb(210, 13, 71, 130)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rectF, corner, corner, paint)
-        paint.shader = null
-
-        // Top glossy glass highlight strip
-        paint.color = Color.argb(55, 255, 255, 255)
-        rectF.set(left + 4f * s, topY + 2f * s, right - 4f * s, topY + pillH * 0.46f)
-        canvas.drawRoundRect(rectF, corner * 0.6f, corner * 0.6f, paint)
-
-        // Crisp luminous frost rim
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2.0f * s
-        paint.color = Color.argb(215, 196, 238, 255)
-        rectF.set(left + 1f * s, topY + 1f * s, right - 1f * s, bottom - 1f * s)
-        canvas.drawRoundRect(rectF, corner, corner, paint)
-
-        // Left glowing snowball circle icon
+        // Spinning snowflake inside left snowball icon (1 fast sprite blit)
         val iconCx = left + 27f * s
         val iconCy = topY + pillH * 0.5f
         val iconR = 16.5f * s
-        paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(
-            iconCx - iconR * 0.25f, iconCy - iconR * 0.25f, iconR * 1.2f,
-            Color.WHITE,
-            Color.parseColor("#90CAF9"),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(iconCx, iconCy, iconR, paint)
-        paint.shader = null
         drawDetailedSnowflakeOn(canvas, iconCx, iconCy, iconR * 0.62f, tick * 1.8f, 230, Color.parseColor("#0D47A1"))
-
-        // Text lines
-        val textX = left + 51f * s
-        canvas.drawText("КИНЬ СНЕЖОК!", textX, topY + 24f * s, badgeTitlePaint)
-        canvas.drawText("Жми ❤️ или пиши ❄️ / снег", textX, topY + 42.5f * s, badgeSubPaint)
 
         // Live hit counter pill on right if >= 1 snowball thrown
         if (snowballCount > 0) {
@@ -892,6 +941,7 @@ class StreamThemeRenderer(
             val cntCx = right - 22f * s
             val cntCy = topY + pillH * 0.5f
             paint.style = Paint.Style.FILL
+            paint.shader = null
             paint.color = Color.argb(235, 255, 255, 255)
             canvas.drawCircle(cntCx, cntCy, cntR, paint)
             canvas.drawText(snowballCount.coerceAtMost(999).toString(), cntCx, cntCy + 5.5f * s, badgeCountPaint)
@@ -1154,12 +1204,12 @@ class StreamThemeRenderer(
     private fun drawHeart(cx: Float, cy: Float, size: Float, alpha: Int, color: Int) {
         paint.style = Paint.Style.FILL
         paint.color = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
-        val path = Path()
-        path.moveTo(cx, cy + size * 0.45f)
-        path.cubicTo(cx - size, cy - size * 0.1f, cx - size * 0.55f, cy - size * 0.95f, cx, cy - size * 0.35f)
-        path.cubicTo(cx + size * 0.55f, cy - size * 0.95f, cx + size, cy - size * 0.1f, cx, cy + size * 0.45f)
-        path.close()
-        canvas.drawPath(path, paint)
+        tmpPath.reset()
+        tmpPath.moveTo(cx, cy + size * 0.45f)
+        tmpPath.cubicTo(cx - size, cy - size * 0.1f, cx - size * 0.55f, cy - size * 0.95f, cx, cy - size * 0.35f)
+        tmpPath.cubicTo(cx + size * 0.55f, cy - size * 0.95f, cx + size, cy - size * 0.1f, cx, cy + size * 0.45f)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
     }
 
     // 1. 🎄 Lush HD Spruce Branches, 3D Glass Ornaments & Soft Falling Snow
@@ -1550,17 +1600,17 @@ class StreamThemeRenderer(
         canvas.drawCircle(cx, cy, r * 1.4f, paint)
         paint.color = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
         val inner = r * 0.26f
-        val path = Path()
-        path.moveTo(cx, cy - r)
-        path.lineTo(cx + inner, cy - inner)
-        path.lineTo(cx + r, cy)
-        path.lineTo(cx + inner, cy + inner)
-        path.lineTo(cx, cy + r)
-        path.lineTo(cx - inner, cy + inner)
-        path.lineTo(cx - r, cy)
-        path.lineTo(cx - inner, cy - inner)
-        path.close()
-        canvas.drawPath(path, paint)
+        tmpPath.reset()
+        tmpPath.moveTo(cx, cy - r)
+        tmpPath.lineTo(cx + inner, cy - inner)
+        tmpPath.lineTo(cx + r, cy)
+        tmpPath.lineTo(cx + inner, cy + inner)
+        tmpPath.lineTo(cx, cy + r)
+        tmpPath.lineTo(cx - inner, cy + inner)
+        tmpPath.lineTo(cx - r, cy)
+        tmpPath.lineTo(cx - inner, cy - inner)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
     }
 
     // 4. ⛄ Interactive HD 3-Layer Snow Drift (wave hand to sweep away gradually, 10s clear cycle)
@@ -1624,27 +1674,31 @@ class StreamThemeRenderer(
         if (driftLevel > 0.004f) {
             val baseTopY = h * (1f - driftLevel)
             paint.style = Paint.Style.FILL
+            val band = (baseTopY / 4f).toInt()
+            if (band != lastDriftShaderBand) {
+                lastDriftShaderBand = band
+                driftShaders[0] = LinearGradient(0f, baseTopY - 30f * s, 0f, h, Color.argb(205, 192, 226, 252), Color.argb(238, 150, 200, 238), Shader.TileMode.CLAMP)
+                driftShaders[1] = LinearGradient(0f, baseTopY - 6f * s, 0f, h, Color.argb(238, 232, 246, 255), Color.argb(250, 198, 228, 248), Shader.TileMode.CLAMP)
+                driftShaders[2] = LinearGradient(0f, baseTopY + 13f * s, 0f, h, Color.argb(252, 255, 255, 255), Color.argb(255, 232, 245, 255), Shader.TileMode.CLAMP)
+            }
 
             drawSmoothSnowWave(
                 baseY = baseTopY - 8f * s,
                 amp1 = 22f * s, freq1 = 2.1f, phase1 = 0.4f,
                 amp2 = 10f * s, freq2 = 4.3f, phase2 = tick * 0.012f,
-                topColor = Color.argb(205, 192, 226, 252),
-                bottomColor = Color.argb(238, 150, 200, 238)
+                shader = driftShaders[0]!!
             )
             drawSmoothSnowWave(
                 baseY = baseTopY + 12f * s,
                 amp1 = 18f * s, freq1 = 2.6f, phase1 = 2.1f,
                 amp2 = 8f * s, freq2 = 5.1f, phase2 = -tick * 0.015f,
-                topColor = Color.argb(238, 232, 246, 255),
-                bottomColor = Color.argb(250, 198, 228, 248)
+                shader = driftShaders[1]!!
             )
             val frontPath = drawSmoothSnowWave(
                 baseY = baseTopY + 28f * s,
                 amp1 = 15f * s, freq1 = 1.9f, phase1 = 4.0f,
                 amp2 = 7f * s, freq2 = 3.8f, phase2 = tick * 0.01f,
-                topColor = Color.argb(252, 255, 255, 255),
-                bottomColor = Color.argb(255, 232, 245, 255)
+                shader = driftShaders[2]!!
             )
 
             // Crisp luminous snow crest rim
@@ -1672,12 +1726,12 @@ class StreamThemeRenderer(
         baseY: Float,
         amp1: Float, freq1: Float, phase1: Float,
         amp2: Float, freq2: Float, phase2: Float,
-        topColor: Int,
-        bottomColor: Int
+        shader: LinearGradient
     ): Path {
         val w = width.toFloat()
         val h = height.toFloat()
-        val path = Path()
+        val path = snowWavePath
+        path.reset()
         val segs = 24
         path.moveTo(0f, h)
         var prevX = 0f
@@ -1698,10 +1752,58 @@ class StreamThemeRenderer(
         path.lineTo(w, prevY)
         path.lineTo(w, h)
         path.close()
-        paint.shader = LinearGradient(0f, baseY - amp1, 0f, h, topColor, bottomColor, Shader.TileMode.CLAMP)
+        paint.shader = shader
         canvas.drawPath(path, paint)
         paint.shader = null
         return path
+    }
+
+    private fun buildSnowflakeSprite(color: Int): Bitmap {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cx = size * 0.5f
+        val cy = size * 0.5f
+        val radius = 24f
+        val r = Color.red(color)
+        val g = Color.green(color)
+        val b = Color.blue(color)
+
+        // Soft icy glow halo
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(46, r, g, b)
+        c.drawCircle(cx, cy, radius * 1.2f, p)
+
+        // Ornate 6-arm crystal with dual chevron branches + hexagonal core
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.color = Color.argb(255, r, g, b)
+        p.strokeWidth = 3.0f
+        c.save()
+        c.translate(cx, cy)
+        for (i in 0 until 6) {
+            val a = i * (PI / 3.0)
+            val ex = (cos(a) * radius).toFloat()
+            val ey = (sin(a) * radius).toFloat()
+            c.drawLine(0f, 0f, ex, ey, p)
+
+            val bx1 = ex * 0.68f
+            val by1 = ey * 0.68f
+            val len1 = radius * 0.30f
+            c.drawLine(bx1, by1, bx1 + (cos(a + 0.72) * len1).toFloat(), by1 + (sin(a + 0.72) * len1).toFloat(), p)
+            c.drawLine(bx1, by1, bx1 + (cos(a - 0.72) * len1).toFloat(), by1 + (sin(a - 0.72) * len1).toFloat(), p)
+
+            val bx2 = ex * 0.38f
+            val by2 = ey * 0.38f
+            val len2 = radius * 0.22f
+            c.drawLine(bx2, by2, bx2 + (cos(a + 0.78) * len2).toFloat(), by2 + (sin(a + 0.78) * len2).toFloat(), p)
+            c.drawLine(bx2, by2, bx2 + (cos(a - 0.78) * len2).toFloat(), by2 + (sin(a - 0.78) * len2).toFloat(), p)
+        }
+        p.style = Paint.Style.FILL
+        c.drawCircle(0f, 0f, radius * 0.15f, p)
+        c.restore()
+        return bmp
     }
 
     private fun drawDetailedSnowflakeOn(
@@ -1713,49 +1815,20 @@ class StreamThemeRenderer(
         alpha: Int,
         color: Int
     ) {
-        val r = Color.red(color)
-        val g = Color.green(color)
-        val b = Color.blue(color)
-
-        // Soft icy glow halo behind snowflake
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb((alpha * 0.18f).toInt(), r, g, b)
-        target.drawCircle(cx, cy, radius * 1.2f, paint)
-
-        // Ornate 6-arm crystal with dual chevron branches + hexagonal core
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.color = Color.argb(alpha, r, g, b)
-        paint.strokeWidth = (radius * 0.125f).coerceAtLeast(1.4f * s)
-
-        target.save()
-        target.translate(cx, cy)
-        target.rotate(angleDeg)
-        for (i in 0 until 6) {
-            val a = i * (PI / 3.0)
-            val ex = (cos(a) * radius).toFloat()
-            val ey = (sin(a) * radius).toFloat()
-            target.drawLine(0f, 0f, ex, ey, paint)
-
-            // Outer chevron branch
-            val bx1 = ex * 0.68f
-            val by1 = ey * 0.68f
-            val len1 = radius * 0.30f
-            target.drawLine(bx1, by1, bx1 + (cos(a + 0.72) * len1).toFloat(), by1 + (sin(a + 0.72) * len1).toFloat(), paint)
-            target.drawLine(bx1, by1, bx1 + (cos(a - 0.72) * len1).toFloat(), by1 + (sin(a - 0.72) * len1).toFloat(), paint)
-
-            // Inner delicate branch for larger crystals
-            if (radius > 11f * s) {
-                val bx2 = ex * 0.38f
-                val by2 = ey * 0.38f
-                val len2 = radius * 0.22f
-                target.drawLine(bx2, by2, bx2 + (cos(a + 0.78) * len2).toFloat(), by2 + (sin(a + 0.78) * len2).toFloat(), paint)
-                target.drawLine(bx2, by2, bx2 + (cos(a - 0.78) * len2).toFloat(), by2 + (sin(a - 0.78) * len2).toFloat(), paint)
-            }
+        val sprite = when (color) {
+            Color.WHITE -> snowflakeWhiteSprite
+            0xFF0D47A1.toInt() -> snowflakeBlueSprite
+            else -> snowflakeIceSprite
         }
-        paint.style = Paint.Style.FILL
-        target.drawCircle(0f, 0f, radius * 0.15f, paint)
-        target.restore()
+        if (sprite.isRecycled) return
+        val scale = radius / 24f
+        spriteMatrix.reset()
+        spriteMatrix.postTranslate(-32f, -32f)
+        spriteMatrix.postRotate(angleDeg)
+        spriteMatrix.postScale(scale, scale)
+        spriteMatrix.postTranslate(cx, cy)
+        spritePaint.alpha = alpha.coerceIn(0, 255)
+        target.drawBitmap(sprite, spriteMatrix, spritePaint)
     }
 
     // 5. 🎮 Crisp Neon / Cyberpunk Pulsing Frame
@@ -1765,23 +1838,23 @@ class StreamThemeRenderer(
         val pulse = (0.68f + 0.32f * sin(tick * 0.20).toFloat())
         val pink = Color.argb((235 * pulse).toInt(), 255, 0, 128)
         val cyan = Color.argb((235 * pulse).toInt(), 0, 229, 255)
-        val pinkGlow = Color.argb((75 * pulse).toInt(), 255, 0, 128)
-        val cyanGlow = Color.argb((75 * pulse).toInt(), 0, 229, 255)
 
         val pad = 10f * s
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
+        paint.shader = neonShader
 
         // Soft outer neon bloom
         paint.strokeWidth = 14f * s
-        paint.shader = LinearGradient(0f, 0f, w, h, pinkGlow, cyanGlow, Shader.TileMode.CLAMP)
+        paint.alpha = (75 * pulse).toInt().coerceIn(0, 255)
         canvas.drawRect(pad, pad, w - pad, h - pad, paint)
 
         // Sharp inner neon core
         paint.strokeWidth = 4.2f * s
-        paint.shader = LinearGradient(0f, 0f, w, h, pink, cyan, Shader.TileMode.CLAMP)
+        paint.alpha = (235 * pulse).toInt().coerceIn(0, 255)
         canvas.drawRect(pad, pad, w - pad, h - pad, paint)
         paint.shader = null
+        paint.alpha = 255
 
         // Glowing tech corners
         val cLen = minOf(w, h) * 0.13f
@@ -1808,18 +1881,11 @@ class StreamThemeRenderer(
 
         val glowH = h * 0.16f
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(
-            0f, h, 0f, h - glowH,
-            intArrayOf(
-                Color.argb((155 * pulse).toInt(), 255, 61, 0),
-                Color.argb((75 * pulse).toInt(), 255, 145, 0),
-                Color.TRANSPARENT
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = fireGlowShader
+        paint.alpha = (155 * pulse).toInt().coerceIn(0, 255)
         canvas.drawRect(0f, h - glowH, w, h, paint)
         paint.shader = null
+        paint.alpha = 255
 
         for (index in 0 until sparkParticles.size / particleDivisor) {
             val p = sparkParticles[index]
@@ -1882,6 +1948,11 @@ class StreamThemeRenderer(
         cachedStaticBitmap?.let { if (!it.isRecycled) it.recycle() }
         cachedStaticBitmap = null
         cachedStaticTheme = null
+        cachedBadgeBitmap?.let { if (!it.isRecycled) it.recycle() }
+        cachedBadgeBitmap = null
+        if (!snowflakeWhiteSprite.isRecycled) snowflakeWhiteSprite.recycle()
+        if (!snowflakeIceSprite.isRecycled) snowflakeIceSprite.recycle()
+        if (!snowflakeBlueSprite.isRecycled) snowflakeBlueSprite.recycle()
         if (!workBitmap.isRecycled) workBitmap.recycle()
     }
 

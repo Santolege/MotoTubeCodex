@@ -4,7 +4,7 @@
 <h1 align="center">MotoTubeCodex</h1>
 <p align="center">Watch YouTube, test your camera and microphone, and stream from an Android Go phone.</p>
 <p align="center">
-  <a href="downloads/MotoTubeCodex-1.6.8.apk"><strong>Download the v1.6.8 APK</strong></a> ·
+  <a href="downloads/MotoTubeCodex-1.6.9.apk"><strong>Download the v1.6.9 APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#install-on-android">Installation</a> ·
   <a href="#build-from-source">Build instructions</a> ·
@@ -14,6 +14,12 @@
 MotoTubeCodex is an unofficial YouTube client and streaming studio for ARM Android phones. It reads chat aloud in English, Russian and Ukrainian so you can follow the conversation while your hands are busy. You can try the camera, microphone and sample comments without starting a broadcast.
 
 **Tested on a Motorola Moto E20 running Android 11 Go.** The home feed, local recording, playback, speech preview and snowman animation were tested on this phone. Live publishing, automatic YouTube Studio setup and reactions to real viewers still need a live test. Some controls and messages appear in Russian.
+
+## Version 1.6.9 (19) — Android Go Speed & Rendering Optimization
+
+- **Zero-Allocation HD Theme Renderer**: Pre-rendered 64×64 HD sprite cache for ornate 6-arm snowflakes, cached frosted-glass "КИНЬ СНЕЖОК!" badge bitmap, cached screen-space `LinearGradient` shaders (Neon, Fire, 3-layer Snowdrift), and reusable `Path` objects — significantly lowers CPU load and battery heat on Motorola moto e20 while keeping 100% full HD visual quality.
+- **Faster Video Playback Startup**: Remembers the last working InnerTube playback client per session so subsequent videos open on the first HTTP request.
+- **Smoother UI & Storage Hygiene**: In-place category chip styling updates in `MainActivity` (no view tree recreation on tap) and automatic background cleanup of stale temporary `test_stream_*.mp4` clips in `cacheDir`.
 
 ## Version 1.6.8 (18)
 
@@ -101,14 +107,14 @@ Install Android SDK Platform Tools. Put `adb` on your PATH or set `ANDROID_HOME`
 Save the [Windows installer script](downloads/Install-MotoTubeCodex.cmd) and APK in the same folder. Open PowerShell there and check the file hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt).
 
 ~~~powershell
-Get-FileHash .\MotoTubeCodex-1.6.8.apk -Algorithm SHA256
+Get-FileHash .\MotoTubeCodex-1.6.9.apk -Algorithm SHA256
 adb devices
 ~~~
 
 With one phone listed as `device`, run the installer script to install and open the app. If you see `unauthorized`, unlock the phone and check the USB debugging prompt. To install manually, run the following command.
 
 ~~~powershell
-adb -d install -r .\MotoTubeCodex-1.6.8.apk
+adb -d install -r .\MotoTubeCodex-1.6.9.apk
 ~~~
 
 </details>

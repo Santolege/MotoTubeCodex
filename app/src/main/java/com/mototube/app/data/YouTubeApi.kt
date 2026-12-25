@@ -29,6 +29,8 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     @Volatile
     private var cachedVisitorData: String? = null
+    @Volatile
+    private var preferredClientIndex: Int = 0
 
     private fun currentLang(): String = java.util.Locale.getDefault().language.let {
         when (it) {
@@ -220,7 +222,15 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
             var chosenUa = ANDROID_VR_UA
             var chosenIdx = startClientIndex
             var lastError = "Video unavailable"
-            for (idx in startClientIndex until candidates.size) {
+            val order = if (startClientIndex == 0 && preferredClientIndex in candidates.indices && preferredClientIndex != 0) {
+                buildList {
+                    add(preferredClientIndex)
+                    for (i in candidates.indices) if (i != preferredClientIndex) add(i)
+                }
+            } else {
+                (startClientIndex until candidates.size).toList()
+            }
+            for (idx in order) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val (ctx, ua, ids) = candidates[idx]
                 val body = JSONObject().apply {
@@ -244,6 +254,7 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                     finalJson = resp
                     chosenUa = ua
                     chosenIdx = idx
+                    preferredClientIndex = idx
                     break
                 } else {
                     lastError = resp.optJSONObject("playabilityStatus")?.optString("reason")

@@ -25,6 +25,13 @@ class MotoTubeApp : Application() {
         kotlin.concurrent.thread(name = "preferences-migration") {
             com.mototube.app.data.AuthManager.getCookie(this)
             store.getStreamProfile()
+            // Prune stale temporary test stream recordings so Android Go storage stays clean
+            runCatching {
+                val clips = cacheDir.listFiles { f -> f.isFile && f.name.startsWith("test_stream_") && f.name.endsWith(".mp4") }
+                if (clips != null && clips.size > 2) {
+                    clips.sortedByDescending { it.lastModified() }.drop(2).forEach { it.delete() }
+                }
+            }
         }
     }
 
