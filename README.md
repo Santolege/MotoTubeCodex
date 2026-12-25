@@ -4,7 +4,7 @@
 <h1 align="center">MotoTubeCodex</h1>
 <p align="center">Watch YouTube, test your camera and microphone, and stream from an Android Go phone.</p>
 <p align="center">
-  <a href="downloads/MotoTubeCodex-1.6.11.apk"><strong>Download the v1.6.11 APK</strong></a> ·
+  <a href="downloads/MotoTubeCodex-1.6.12.apk"><strong>Download the v1.6.12 APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#install-on-android">Installation</a> ·
   <a href="#build-from-source">Build instructions</a> ·
@@ -14,6 +14,17 @@
 MotoTubeCodex is an unofficial YouTube client and streaming studio for ARM Android phones. It reads chat aloud in English, Russian and Ukrainian so you can follow the conversation while your hands are busy. You can try the camera, microphone and sample comments without starting a broadcast.
 
 **Tested on a Motorola Moto E20 running Android 11 Go.** The home feed, local recording, playback, speech preview and snowman animation were tested on this phone. Live publishing, automatic YouTube Studio setup and reactions to real viewers still need a live test. Some controls and messages appear in Russian.
+
+## Version 1.6.12 (22) — Live-Verified Fixes, Neural TTS & Viewer Interactive Pack
+
+- **Live-Stream Overlay Persistence Fix**: Reset GL texture dimensions in `OverlayFilter.release()` and re-bind active filters when starting Live RTMPS, Test Stream, or MP4 Recording so HD themes and winter badges stay visible and smoothly animated throughout the entire broadcast (verified live on Motorola moto e20 in 1080p@24 RTMPS + BRB).
+- **Real-Hardware MP4 Verification Fix**: Updated `Recording.kt` to accept standard MP4 `elst` negative audio preroll timestamps (`sampleTime != -1L`) instead of falsely rejecting valid hardware recordings.
+- **Natural Neural TTS & Zero-Drop Queue**: Auto-selects Google's Neural Network HD voices (`ru-ru-x-rud-network`, `uk-ua-x-hfd-network`, `en-us-*-network`) with instant local fallback, normalizes stretched letters and ALL-CAPS for accurate Russian/Ukrainian word stress, extends queue retention to 90s on local arrival time, and never aborts mid-comment after speaking the author's name.
+- **Viewer Interactive Pack**:
+  - **Live Likes Goal Bar** (`❤️ current / target → next celebration`) progressing automatically through all 7 milestones (`25 → 200`).
+  - **Tap-to-Pin Comment** in Studio chat (displays a 12-second broadcast TV lower-third card on stream).
+  - **Stream MVP Crown** (`👑 Снайпер эфира`) awarded when a viewer takes the #1 lead (`≥ 3` reactions).
+  - **New Chat Throwable & Screen Effects**: **🍅 Tomato** (`помидор / помідор / 🍅`), **🥒 Zucchini** (`кабачок / цукини / 🥒`), **🍌 Banana** (`банан / 🍌`), **🎆 Fireworks** (`салют / 🎉`), **🧊 Freeze Glass** (`мороз / лёд / 🧊`), and **💋 Camera Kiss** (`поцелуй / 😘 / 💋`) — all previewable offline via **Themes → ✨ Тест эффектов**.
 
 ## Version 1.6.11 (21) — Architecture Cleanup & Full Studio Localization
 
@@ -118,14 +129,14 @@ Install Android SDK Platform Tools. Put `adb` on your PATH or set `ANDROID_HOME`
 Save the [Windows installer script](downloads/Install-MotoTubeCodex.cmd) and APK in the same folder. Open PowerShell there and check the file hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt).
 
 ~~~powershell
-Get-FileHash .\MotoTubeCodex-1.6.11.apk -Algorithm SHA256
+Get-FileHash .\MotoTubeCodex-1.6.12.apk -Algorithm SHA256
 adb devices
 ~~~
 
 With one phone listed as `device`, run the installer script to install and open the app. If you see `unauthorized`, unlock the phone and check the USB debugging prompt. To install manually, run the following command.
 
 ~~~powershell
-adb -d install -r .\MotoTubeCodex-1.6.11.apk
+adb -d install -r .\MotoTubeCodex-1.6.12.apk
 ~~~
 
 </details>

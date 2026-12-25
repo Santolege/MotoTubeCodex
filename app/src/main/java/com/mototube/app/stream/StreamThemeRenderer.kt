@@ -44,7 +44,12 @@ enum class InteractiveEffectType {
     SNOWBALL,
     HEART_SNOWBALL,
     TOMATO,
-    FIRE_BURST
+    ZUCCHINI,
+    BANANA,
+    FIRE_BURST,
+    FIREWORKS,
+    FREEZE_GLASS,
+    KISS
 }
 
 class StreamThemeRenderer(
@@ -189,6 +194,78 @@ class StreamThemeRenderer(
     @Volatile
     private var snowmanStartMs = 0L
 
+    // Interactive Freeze-Glass state (8s frosty frame that melts away)
+    @Volatile
+    private var freezeStartMs = 0L
+    @Volatile
+    private var freezeUntilMs = 0L
+    @Volatile
+    private var freezeSender = ""
+
+    // Live Likes Goal Progress Bar state
+    @Volatile
+    private var goalLikes = -1L
+    @Volatile
+    private var goalTarget = 0
+    @Volatile
+    private var goalLabel = ""
+    @Volatile
+    private var goalPulseFrames = 0
+
+    // Tap-to-Pin Comment TV Lower-Third Banner (12s)
+    @Volatile
+    private var pinnedAuthor = ""
+    @Volatile
+    private var pinnedMessage = ""
+    @Volatile
+    private var pinnedStartMs = 0L
+    @Volatile
+    private var pinnedUntilMs = 0L
+
+    // Snowball / Chat MVP Crown Banner (6s)
+    @Volatile
+    private var mvpAuthor = ""
+    @Volatile
+    private var mvpScore = 0
+    @Volatile
+    private var mvpStartMs = 0L
+    @Volatile
+    private var mvpUntilMs = 0L
+
+    fun updateLikeGoal(currentLikes: Long, nextTarget: Int, nextLabel: String) {
+        if (currentLikes > goalLikes && goalLikes >= 0L) {
+            goalPulseFrames = 12
+        }
+        goalLikes = currentLikes
+        goalTarget = nextTarget
+        goalLabel = nextLabel
+    }
+
+    fun pinComment(author: String, message: String) {
+        val cleanA = author.trim().trimStart('@').take(24)
+        val cleanM = message.trim().take(120)
+        if (cleanM.isBlank()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        pinnedAuthor = cleanA
+        pinnedMessage = cleanM
+        pinnedStartMs = now
+        pinnedUntilMs = now + 12_000L
+    }
+
+    fun clearPinnedComment() {
+        pinnedUntilMs = 0L
+    }
+
+    fun showMvpLeader(author: String, score: Int) {
+        val cleanA = author.trim().trimStart('@').take(20)
+        if (cleanA.isBlank() || score <= 0) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        mvpAuthor = cleanA
+        mvpScore = score
+        mvpStartMs = now
+        mvpUntilMs = now + 6_500L
+    }
+
     private val show=WinterShow(canvas)
     private var level=50
     @Synchronized
@@ -212,6 +289,50 @@ class StreamThemeRenderer(
         if (type == InteractiveEffectType.SNOWBALL || type == InteractiveEffectType.HEART_SNOWBALL) {
             snowballCount++
             badgePulseFrames = 14
+        }
+        if (type == InteractiveEffectType.FIREWORKS) {
+            val fwColors = intArrayOf(
+                Color.parseColor("#FFD600"),
+                Color.parseColor("#FF4081"),
+                Color.parseColor("#00E5FF"),
+                Color.parseColor("#69F0AE"),
+                Color.parseColor("#FF9100")
+            )
+            synchronized(burstParticles) {
+                repeat(3) { burstIdx ->
+                    val cx = w * (0.22f + burstIdx * 0.28f + (rnd.nextFloat() - 0.5f) * 0.08f)
+                    val cy = h * (0.20f + rnd.nextFloat() * 0.22f)
+                    val col = fwColors[(burstIdx + rnd.nextInt(fwColors.size)) % fwColors.size]
+                    repeat(18) { pIdx ->
+                        if (burstParticles.size < 110) {
+                            val angle = pIdx * (2.0 * PI / 18.0) + rnd.nextDouble() * 0.15
+                            val spd = (3.5f + rnd.nextFloat() * 6.5f) * s
+                            burstParticles.add(
+                                Particle(
+                                    x = cx,
+                                    y = cy,
+                                    speedY = (sin(angle) * spd - 1.5 * s).toFloat(),
+                                    speedX = (cos(angle) * spd).toFloat(),
+                                    size = (3.0f + rnd.nextFloat() * 3.5f) * s,
+                                    phase = 0f,
+                                    rotation = 0f,
+                                    rotSpeed = 0f,
+                                    alpha = 255,
+                                    color = if (pIdx % 3 == 0) Color.WHITE else col
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+        if (type == InteractiveEffectType.FREEZE_GLASS) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            freezeStartMs = now
+            freezeUntilMs = now + 8_000L
+            freezeSender = sender.trim().trimStart('@').take(18)
+            return
         }
         if (type == InteractiveEffectType.FIRE_BURST) {
             synchronized(burstParticles) {
@@ -265,8 +386,13 @@ class StreamThemeRenderer(
     }
 
     fun hasActiveInteractiveEffects(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
         return badgePulseFrames > 0 ||
+            goalPulseFrames > 0 ||
             isSnowmanActive() ||
+            now < freezeUntilMs ||
+            now < pinnedUntilMs ||
+            now < mvpUntilMs ||
             synchronized(projectiles) { projectiles.isNotEmpty() } ||
             synchronized(splats) { splats.isNotEmpty() } ||
             synchronized(heartParticles) { heartParticles.isNotEmpty() } ||
@@ -408,10 +534,196 @@ class StreamThemeRenderer(
         if (showSnowballPrompt && theme.isWinter) {
             drawWinterSnowballButtonBadge()
         }
+        drawLikeGoalBar(showSnowballPrompt && theme.isWinter)
+        drawFreezeGlassEffect()
         drawSnowmanMilestoneIfActive()
         drawInteractiveEffects()
+        drawMvpBanner()
+        drawPinnedCommentBanner()
         // Only OverlayFilter may consume this borrowed bitmap.
         return workBitmap
+    }
+
+    private fun drawLikeGoalBar(hasWinterBadgeAbove: Boolean) {
+        val target = goalTarget
+        val current = goalLikes
+        if (target <= 0 || current < 0L) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val barW = (232f * s).coerceAtMost(w * 0.58f)
+        val barH = 26f * s
+        val cx = w * 0.5f
+        val topY = if (hasWinterBadgeAbove) {
+            (if (width > height) h * 0.11f else h * 0.095f) + 60f * s
+        } else {
+            if (width > height) h * 0.11f else h * 0.095f
+        }
+        val pulse = if (goalPulseFrames > 0) {
+            goalPulseFrames--
+            1f + sin((goalPulseFrames / 12f) * PI).toFloat() * 0.06f
+        } else 1f
+
+        canvas.save()
+        canvas.scale(pulse, pulse, cx, topY + barH * 0.5f)
+        val left = cx - barW * 0.5f
+        val right = cx + barW * 0.5f
+        val bottom = topY + barH
+        val r = barH * 0.5f
+
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = Color.argb(175, 12, 18, 32)
+        rectF.set(left, topY, right, bottom)
+        canvas.drawRoundRect(rectF, r, r, paint)
+
+        val ratio = (current.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+        if (ratio > 0.02f) {
+            paint.color = Color.argb(225, 255, 45, 95)
+            rectF.set(left + 2f * s, topY + 2f * s, left + 2f * s + (barW - 4f * s) * ratio, bottom - 2f * s)
+            canvas.drawRoundRect(rectF, r - 2f * s, r - 2f * s, paint)
+        }
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * s
+        paint.color = Color.argb(170, 255, 210, 225)
+        rectF.set(left, topY, right, bottom)
+        canvas.drawRoundRect(rectF, r, r, paint)
+
+        val label = "❤️ $current / $target" + if (goalLabel.isNotBlank()) " → $goalLabel" else ""
+        badgeSubPaint.textAlign = Paint.Align.CENTER
+        badgeSubPaint.color = Color.WHITE
+        canvas.drawText(label, cx, topY + 17.5f * s, badgeSubPaint)
+        badgeSubPaint.textAlign = Paint.Align.LEFT
+        badgeSubPaint.color = Color.parseColor("#D8F3FF")
+        canvas.restore()
+    }
+
+    private fun drawFreezeGlassEffect() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= freezeUntilMs) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val elapsed = (now - freezeStartMs).coerceAtLeast(0L)
+        val remaining = (freezeUntilMs - now).coerceAtLeast(0L)
+        val alphaFactor = when {
+            elapsed < 400L -> elapsed / 400f
+            remaining < 1600L -> remaining / 1600f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+
+        val edge = minOf(w, h) * 0.10f
+        paint.style = Paint.Style.STROKE
+        paint.shader = null
+        paint.strokeWidth = edge * 0.9f
+        paint.color = Color.argb((125 * alphaFactor).toInt(), 180, 234, 255)
+        canvas.drawRect(edge * 0.4f, edge * 0.4f, w - edge * 0.4f, h - edge * 0.4f, paint)
+
+        paint.strokeWidth = 4f * s
+        paint.color = Color.argb((210 * alphaFactor).toInt(), 235, 250, 255)
+        canvas.drawRect(3f * s, 3f * s, w - 3f * s, h - 3f * s, paint)
+
+        // Corner ice crystals using cached HD snowflake sprite
+        val cr = 26f * s
+        val a = (230 * alphaFactor).toInt()
+        drawDetailedSnowflakeOn(canvas, cr * 1.1f, cr * 1.1f, cr, 15f, a, Color.WHITE)
+        drawDetailedSnowflakeOn(canvas, w - cr * 1.1f, cr * 1.1f, cr, 45f, a, Color.WHITE)
+        drawDetailedSnowflakeOn(canvas, cr * 1.1f, h - cr * 1.1f, cr, 75f, a, Color.WHITE)
+        drawDetailedSnowflakeOn(canvas, w - cr * 1.1f, h - cr * 1.1f, cr, 105f, a, Color.WHITE)
+
+        if (freezeSender.isNotBlank()) {
+            val tag = "🧊 ${freezeSender}"
+            textPaint.alpha = (245 * alphaFactor).toInt()
+            canvas.drawText(tag, w * 0.5f, h * 0.24f, textPaint)
+            textPaint.alpha = 255
+        }
+    }
+
+    private fun drawMvpBanner() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= mvpUntilMs || mvpAuthor.isBlank()) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val elapsed = (now - mvpStartMs).coerceAtLeast(0L)
+        val remaining = (mvpUntilMs - now).coerceAtLeast(0L)
+        val fade = when {
+            elapsed < 350L -> elapsed / 350f
+            remaining < 600L -> remaining / 600f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+
+        val title = localized("👑 Снайпер эфира: ", "👑 Снайпер ефіру: ", "👑 Stream MVP: ") + "$mvpAuthor ($mvpScore ❄️)"
+        val bw = (textPaint.measureText(title) + 34f * s).coerceAtMost(w * 0.88f)
+        val bh = 38f * s
+        val cx = w * 0.5f
+        val cy = h * 0.21f + (1f - fade) * (-18f * s)
+
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = Color.argb((215 * fade).toInt(), 32, 22, 6)
+        rectF.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f)
+        canvas.drawRoundRect(rectF, bh * 0.5f, bh * 0.5f, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2.2f * s
+        paint.color = Color.argb((240 * fade).toInt(), 255, 213, 79)
+        canvas.drawRoundRect(rectF, bh * 0.5f, bh * 0.5f, paint)
+
+        textPaint.alpha = (255 * fade).toInt()
+        canvas.drawText(title, cx, cy + 6.5f * s, textPaint)
+        textPaint.alpha = 255
+    }
+
+    private fun drawPinnedCommentBanner() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= pinnedUntilMs || pinnedMessage.isBlank()) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val elapsed = (now - pinnedStartMs).coerceAtLeast(0L)
+        val remaining = (pinnedUntilMs - now).coerceAtLeast(0L)
+        val fade = when {
+            elapsed < 350L -> elapsed / 350f
+            remaining < 700L -> remaining / 700f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+
+        val cardW = w * 0.86f
+        val left = (w - cardW) * 0.5f
+        val maxChars = 40
+        val line1 = pinnedMessage.take(maxChars)
+        val line2 = if (pinnedMessage.length > maxChars) pinnedMessage.substring(maxChars).trim().take(maxChars) else ""
+        val cardH = if (line2.isNotEmpty()) 76f * s else 58f * s
+        val top = h * 0.78f - cardH * 0.5f + (1f - fade) * 24f * s
+
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = Color.argb((215 * fade).toInt(), 14, 18, 28)
+        rectF.set(left, top, left + cardW, top + cardH)
+        canvas.drawRoundRect(rectF, 14f * s, 14f * s, paint)
+
+        // Accent left bar
+        paint.color = Color.argb((245 * fade).toInt(), 0, 229, 255)
+        rectF.set(left, top, left + 5f * s, top + cardH)
+        canvas.drawRoundRect(rectF, 4f * s, 4f * s, paint)
+
+        // Border
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.6f * s
+        paint.color = Color.argb((170 * fade).toInt(), 130, 230, 255)
+        rectF.set(left, top, left + cardW, top + cardH)
+        canvas.drawRoundRect(rectF, 14f * s, 14f * s, paint)
+
+        val tx = left + 16f * s
+        badgeTitlePaint.alpha = (255 * fade).toInt()
+        badgeSubPaint.alpha = (255 * fade).toInt()
+        badgeSubPaint.color = Color.WHITE
+        canvas.drawText("💬 $pinnedAuthor", tx, top + 23f * s, badgeTitlePaint)
+        canvas.drawText(line1, tx, top + 44f * s, badgeSubPaint)
+        if (line2.isNotEmpty()) {
+            canvas.drawText(line2, tx, top + 63f * s, badgeSubPaint)
+        }
+        badgeTitlePaint.alpha = 255
+        badgeSubPaint.alpha = 255
+        badgeSubPaint.color = Color.parseColor("#D8F3FF")
     }
 
     // ⛄ 50-Likes Milestone: Big Snowman walks in, twerks for 7s, then skates away off-screen!
@@ -1091,21 +1403,115 @@ class StreamThemeRenderer(
                 paint.color = Color.argb(180, 255, 255, 255)
                 canvas.drawCircle(x - r * 0.3f, y - r * 0.25f, r * 0.22f, paint)
             }
-            InteractiveEffectType.FIRE_BURST -> Unit
+            InteractiveEffectType.ZUCCHINI -> {
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(tick * 24f)
+                // Plump green zucchini body
+                paint.shader = null
+                paint.color = Color.parseColor("#2E7D32")
+                rectF.set(-r * 1.45f, -r * 0.56f, r * 1.45f, r * 0.56f)
+                canvas.drawRoundRect(rectF, r * 0.56f, r * 0.56f, paint)
+                // Lighter green zucchini stripes
+                paint.color = Color.parseColor("#66BB6A")
+                rectF.set(-r * 1.15f, -r * 0.30f, r * 1.15f, -r * 0.12f)
+                canvas.drawRoundRect(rectF, r * 0.1f, r * 0.1f, paint)
+                rectF.set(-r * 1.10f, r * 0.10f, r * 1.10f, r * 0.28f)
+                canvas.drawRoundRect(rectF, r * 0.1f, r * 0.1f, paint)
+                // Woody stem
+                paint.color = Color.parseColor("#558B2F")
+                rectF.set(r * 1.32f, -r * 0.18f, r * 1.68f, r * 0.18f)
+                canvas.drawRoundRect(rectF, r * 0.08f, r * 0.08f, paint)
+                // Specular gloss
+                paint.color = Color.argb(150, 255, 255, 255)
+                rectF.set(-r * 0.9f, -r * 0.44f, r * 0.4f, -r * 0.32f)
+                canvas.drawRoundRect(rectF, r * 0.06f, r * 0.06f, paint)
+                canvas.restore()
+            }
+            InteractiveEffectType.BANANA -> {
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(tick * 28f)
+                paint.shader = null
+                // Curved bright yellow banana crescent
+                paint.color = Color.parseColor("#FFD600")
+                tmpPath.reset()
+                tmpPath.moveTo(-r * 1.25f, -r * 0.45f)
+                tmpPath.quadTo(0f, r * 0.95f, r * 1.25f, -r * 0.35f)
+                tmpPath.quadTo(0f, r * 0.30f, -r * 1.25f, -r * 0.45f)
+                tmpPath.close()
+                canvas.drawPath(tmpPath, paint)
+                // Subtle golden contour
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (r * 0.12f).coerceAtLeast(2f * s)
+                paint.color = Color.parseColor("#F9A825")
+                canvas.drawPath(tmpPath, paint)
+                // Brown tips
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#5D4037")
+                canvas.drawCircle(-r * 1.25f, -r * 0.45f, r * 0.15f, paint)
+                canvas.drawCircle(r * 1.25f, -r * 0.35f, r * 0.17f, paint)
+                canvas.restore()
+            }
+            InteractiveEffectType.KISS -> {
+                drawKissLips(x, y, r, 245)
+            }
+            InteractiveEffectType.FIRE_BURST, InteractiveEffectType.FIREWORKS, InteractiveEffectType.FREEZE_GLASS -> Unit
         }
     }
 
-    private fun drawSplat(sp: ImpactSplat) {
+    private fun drawKissLips(cx: Float, cy: Float, r: Float, alpha: Int) {
         paint.style = Paint.Style.FILL
-        val baseColor = if (sp.type == InteractiveEffectType.TOMATO) {
-            Color.argb(sp.alpha, 229, 57, 53)
-        } else {
-            Color.argb(sp.alpha, 250, 253, 255)
+        paint.shader = null
+        paint.color = Color.argb(alpha.coerceIn(0, 255), 233, 30, 99)
+        // Upper lip bow
+        tmpPath.reset()
+        tmpPath.moveTo(cx - r * 0.95f, cy)
+        tmpPath.quadTo(cx - r * 0.42f, cy - r * 0.65f, cx, cy - r * 0.22f)
+        tmpPath.quadTo(cx + r * 0.42f, cy - r * 0.65f, cx + r * 0.95f, cy)
+        tmpPath.quadTo(cx, cy + r * 0.14f, cx - r * 0.95f, cy)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
+        // Lower plump lip
+        tmpPath.reset()
+        tmpPath.moveTo(cx - r * 0.85f, cy + r * 0.06f)
+        tmpPath.quadTo(cx, cy + r * 0.85f, cx + r * 0.85f, cy + r * 0.06f)
+        tmpPath.quadTo(cx, cy + r * 0.25f, cx - r * 0.85f, cy + r * 0.06f)
+        tmpPath.close()
+        canvas.drawPath(tmpPath, paint)
+        // Gloss highlight
+        paint.color = Color.argb((alpha * 0.65f).toInt(), 255, 255, 255)
+        canvas.drawCircle(cx - r * 0.28f, cy + r * 0.30f, r * 0.14f, paint)
+    }
+
+    private fun drawSplat(sp: ImpactSplat) {
+        if (sp.type == InteractiveEffectType.KISS) {
+            drawKissLips(sp.x, sp.y, sp.radius * 0.85f, sp.alpha)
+            if (sp.sender.isNotBlank()) {
+                val label = "💋 ${sp.sender}"
+                val tw = textPaint.measureText(label)
+                val py = sp.y - sp.radius * 0.72f
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb((sp.alpha * 0.65f).toInt(), 48, 10, 28)
+                rectF.set(sp.x - tw * 0.5f - 12f * s, py - 20f * s, sp.x + tw * 0.5f + 12f * s, py + 7f * s)
+                canvas.drawRoundRect(rectF, 14f * s, 14f * s, paint)
+                textPaint.alpha = sp.alpha
+                canvas.drawText(label, sp.x, py, textPaint)
+            }
+            return
         }
-        val shadeColor = if (sp.type == InteractiveEffectType.TOMATO) {
-            Color.argb((sp.alpha * 0.78f).toInt(), 183, 28, 28)
-        } else {
-            Color.argb((sp.alpha * 0.74f).toInt(), 178, 222, 248)
+        paint.style = Paint.Style.FILL
+        val baseColor = when (sp.type) {
+            InteractiveEffectType.TOMATO -> Color.argb(sp.alpha, 229, 57, 53)
+            InteractiveEffectType.ZUCCHINI -> Color.argb(sp.alpha, 197, 235, 165)
+            InteractiveEffectType.BANANA -> Color.argb(sp.alpha, 255, 243, 176)
+            else -> Color.argb(sp.alpha, 250, 253, 255)
+        }
+        val shadeColor = when (sp.type) {
+            InteractiveEffectType.TOMATO -> Color.argb((sp.alpha * 0.78f).toInt(), 183, 28, 28)
+            InteractiveEffectType.ZUCCHINI -> Color.argb((sp.alpha * 0.85f).toInt(), 46, 125, 50)
+            InteractiveEffectType.BANANA -> Color.argb((sp.alpha * 0.90f).toInt(), 255, 214, 0)
+            else -> Color.argb((sp.alpha * 0.74f).toInt(), 178, 222, 248)
         }
         // Soft outer splat lobes
         paint.color = shadeColor
@@ -1135,6 +1541,35 @@ class StreamThemeRenderer(
 
         if (sp.type == InteractiveEffectType.HEART_SNOWBALL) {
             drawHeart(sp.x, sp.y, sp.radius * 0.42f, sp.alpha, Color.parseColor("#FF1744"))
+        } else if (sp.type == InteractiveEffectType.TOMATO) {
+            // Little yellow tomato seeds on the splat
+            paint.color = Color.argb((sp.alpha * 0.9f).toInt(), 255, 238, 88)
+            for (i in 0 until 5) {
+                val a = i * 1.25 + (sp.seed % 7) * 0.3
+                canvas.drawCircle(
+                    sp.x + (cos(a) * sp.radius * 0.35f).toFloat(),
+                    sp.y + (sin(a) * sp.radius * 0.35f).toFloat(),
+                    sp.radius * 0.08f,
+                    paint
+                )
+            }
+        } else if (sp.type == InteractiveEffectType.ZUCCHINI) {
+            // Crisp dark-green zucchini rind rim + light seeds
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f * s
+            paint.color = Color.argb(sp.alpha, 46, 125, 50)
+            canvas.drawCircle(sp.x, sp.y, sp.radius * 0.78f, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb((sp.alpha * 0.85f).toInt(), 245, 255, 225)
+            for (i in 0 until 6) {
+                val a = i * (PI / 3.0)
+                canvas.drawCircle(
+                    sp.x + (cos(a) * sp.radius * 0.32f).toFloat(),
+                    sp.y + (sin(a) * sp.radius * 0.32f).toFloat(),
+                    sp.radius * 0.09f,
+                    paint
+                )
+            }
         }
 
         // Sender pill label above splat
@@ -1142,6 +1577,8 @@ class StreamThemeRenderer(
             val icon = when (sp.type) {
                 InteractiveEffectType.HEART_SNOWBALL -> "❤️"
                 InteractiveEffectType.TOMATO -> "🍅"
+                InteractiveEffectType.ZUCCHINI -> "🥒"
+                InteractiveEffectType.BANANA -> "🍌"
                 else -> "❄️"
             }
             val label = "$icon ${sp.sender}"
@@ -1157,7 +1594,12 @@ class StreamThemeRenderer(
 
     private fun spawnImpactBurst(type: InteractiveEffectType, cx: Float, cy: Float) {
         synchronized(burstParticles) {
-            val c = if (type == InteractiveEffectType.TOMATO) Color.parseColor("#FF5252") else Color.WHITE
+            val c = when (type) {
+                InteractiveEffectType.TOMATO -> Color.parseColor("#FF5252")
+                InteractiveEffectType.ZUCCHINI -> Color.parseColor("#66BB6A")
+                InteractiveEffectType.BANANA -> Color.parseColor("#FFD600")
+                else -> Color.WHITE
+            }
             repeat(16) { idx ->
                 if (burstParticles.size < 84) {
                     val angle = rnd.nextFloat() * 6.28f

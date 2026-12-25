@@ -172,6 +172,9 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         ChatTtsController(this, lifecycleScope) { profile.chatTtsEnabled }
     }
     private val eventIds = RecentIds(2048)
+    private val viewerScores = HashMap<String, Int>()
+    private var currentMvpAuthor = ""
+    private var lastChatFxMs = 0L
     private var chatState: ChatState? = null
     private var testChatLangIdx = 0
 
@@ -599,7 +602,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun setupChatOverlay() {
-        chatAdapter = LiveChatAdapter()
+        chatAdapter = LiveChatAdapter { msg -> pinChatMessageOnStream(msg) }
         b.rvStreamChat.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         b.rvStreamChat.adapter = chatAdapter
         b.rvStreamChat.itemAnimator = null
@@ -857,7 +860,10 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
             warnStream(msg)
         }))
         watch?.begin()
-        runCatching { cam.startStream(fullUrl) }.onFailure { watch?.fail("BAD_URL") }
+        runCatching {
+            cam.startStream(fullUrl)
+            applyFilter(currentFilterIdx)
+        }.onFailure { watch?.fail("BAD_URL") }
     }
 
     private fun stopBroadcast(reopen: Boolean = true) {
@@ -962,6 +968,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         runCatching {
             MemoryCheck.sample("TEST_START")
             cam.startRecord(testFile.absolutePath)
+            applyFilter(currentFilterIdx)
             lastTestFile = testFile
             isTestStreaming = true
             monitorRecording(testFile)
@@ -996,7 +1003,10 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         lastTestFile = null
         checkingTest = true
         lifecycleScope.launch {
-            val duration = kotlinx.coroutines.withContext(Dispatchers.IO) { Recording.verify(file, stopped) }
+            val duration = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                delay(200L)
+                Recording.verify(file, stopped)
+            }
             checkingTest = false
             if (isFinishing || isDestroyed) return@launch
             if (duration == null) {
@@ -1070,6 +1080,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 if (isMicMuted) cam.disableAudio() else cam.enableAudio()
             }
             cam.startRecord(outFile.absolutePath)
+            applyFilter(currentFilterIdx)
             lastRecording = outFile
             monitorRecording(outFile)
             updateScreenModeButton()
@@ -1173,15 +1184,81 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         triggerCelebration(LikeQueue.levels[i])
                     }.show()
             }
-            .setNegativeButton(localized("❄️ Тест снежка", "❄️ Тест сніжка", "❄️ Test snowball")) { _, _ ->
+            .setNegativeButton(localized("✨ Тест эффектов", "✨ Тест ефектів", "✨ Test effects")) { _, _ ->
                 if (!profile.interactiveGamesEnabled) {
                     profile = profile.copy(interactiveGamesEnabled = true)
                     MotoTubeApp.instance.store.saveStreamProfile(profile)
                     applyFilter(currentFilterIdx)
                 }
-                triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, localized("Зритель", "Глядач", "Viewer"))
+                val fxLabels = arrayOf(
+                    localized("❄️ Снежок (лайк)", "❄️ Сніжок (лайк)", "❄️ Snowball (like)"),
+                    localized("🍅 Помидор", "🍅 Помідор", "🍅 Tomato"),
+                    localized("🥒 Кабачок", "🥒 Кабачок", "🥒 Zucchini"),
+                    localized("🍌 Банан", "🍌 Банан", "🍌 Banana"),
+                    localized("🎆 Салют из чата", "🎆 Салют із чату", "🎆 Chat fireworks"),
+                    localized("🧊 Заморозка экрана", "🧊 Заморозка екрану", "🧊 Freeze screen"),
+                    localized("💋 Поцелуй в камеру", "💋 Поцілунок у камеру", "💋 Camera kiss"),
+                    localized("👑 Снайпер эфира (MVP)", "👑 Снайпер ефіру (MVP)", "👑 Stream MVP crown"),
+                    localized("💬 Закреп комментария", "💬 Закріп коментаря", "💬 Pin comment card")
+                )
+                val viewer = localized("Зритель", "Глядач", "Viewer")
+                AlertDialog.Builder(this)
+                    .setTitle(localized("Интерактивные эффекты", "Інтерактивні ефекти", "Interactive Effects"))
+                    .setItems(fxLabels) { _, idx ->
+                        when (idx) {
+                            0 -> triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, viewer)
+                            1 -> triggerInteractiveGameEffect(InteractiveEffectType.TOMATO, viewer)
+                            2 -> triggerInteractiveGameEffect(InteractiveEffectType.ZUCCHINI, viewer)
+                            3 -> triggerInteractiveGameEffect(InteractiveEffectType.BANANA, viewer)
+                            4 -> triggerInteractiveGameEffect(InteractiveEffectType.FIREWORKS, viewer)
+                            5 -> triggerInteractiveGameEffect(InteractiveEffectType.FREEZE_GLASS, viewer)
+                            6 -> triggerInteractiveGameEffect(InteractiveEffectType.KISS, viewer)
+                            7 -> {
+                                if (themeRenderer == null || themeFilter == null) applyFilter(currentFilterIdx)
+                                themeRenderer?.showMvpLeader(viewer, 7)
+                            }
+                            8 -> pinChatMessageOnStream(
+                                LiveChatMessage(
+                                    "demo_pin",
+                                    viewer,
+                                    localized("Отличный стрим, картинка и звук супер!", "Чудовий стрім, картинка та звук супер!", "Awesome stream, crisp video and sound!")
+                                )
+                            )
+                        }
+                    }.show()
             }
             .show()
+    }
+
+    private fun pinChatMessageOnStream(msg: LiveChatMessage) {
+        if (isBrbMode || MemoryCheck.thermal.level == Heat.CRITICAL) return
+        if (themeRenderer == null || themeFilter == null) {
+            if (!profile.interactiveGamesEnabled) {
+                profile = profile.copy(interactiveGamesEnabled = true)
+                MotoTubeApp.instance.store.saveStreamProfile(profile)
+            }
+            applyFilter(currentFilterIdx)
+        }
+        val author = msg.author.trim().trimStart('@').ifBlank { localized("Зритель", "Глядач", "Viewer") }
+        themeRenderer?.pinComment(author, msg.message)
+        Toast.makeText(
+            this,
+            localized("💬 Закреплено в эфире: $author", "💬 Закріплено в ефірі: $author", "💬 Pinned on stream: $author"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun recordViewerReaction(author: String) {
+        val clean = author.trim().trimStart('@')
+        if (clean.isBlank() || clean == "Новый лайк!") return
+        if (viewerScores.size > 500) viewerScores.clear()
+        val score = (viewerScores[clean] ?: 0) + 1
+        viewerScores[clean] = score
+        val prevBest = viewerScores[currentMvpAuthor] ?: 0
+        if (score >= 3 && score > prevBest && clean != currentMvpAuthor) {
+            currentMvpAuthor = clean
+            themeRenderer?.showMvpLeader(clean, score)
+        }
     }
 
     private fun triggerCelebration(level:Int) {
@@ -1207,26 +1284,61 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun handleInteractiveChatTrigger(msg: LiveChatMessage) {
         if (!profile.interactiveGamesEnabled) return
         val lower = msg.message.lowercase(Locale.ROOT)
-        val author = msg.author.ifBlank { "Зритель" }
+        val author = msg.author.ifBlank { localized("Зритель", "Глядач", "Viewer") }
+        val now = SystemClock.elapsedRealtime()
         when {
+            lower.contains("салют") || lower.contains("фейерверк") || lower.contains("феєрверк") ||
+                lower.contains("firework") || lower.contains("🎉") || lower.contains("🎆") -> {
+                if (now - lastChatFxMs >= 4000L) {
+                    lastChatFxMs = now
+                    triggerInteractiveGameEffect(InteractiveEffectType.FIREWORKS, author)
+                    recordViewerReaction(author)
+                }
+            }
+            lower.contains("мороз") || lower.contains("лёд") || lower.contains("лед") ||
+                lower.contains("лід") || lower.contains("freeze") || lower.contains("🧊") -> {
+                if (now - lastChatFxMs >= 5000L) {
+                    lastChatFxMs = now
+                    triggerInteractiveGameEffect(InteractiveEffectType.FREEZE_GLASS, author)
+                    recordViewerReaction(author)
+                }
+            }
+            lower.contains("поцелу") || lower.contains("поцілу") ||
+                lower.contains("kiss") || lower.contains("😘") || lower.contains("💋") -> {
+                triggerInteractiveGameEffect(InteractiveEffectType.KISS, author)
+                recordViewerReaction(author)
+            }
             lower.contains("снеж") || lower.contains("снег") ||
                 lower.contains("сніж") || lower.contains("сніг") ||
                 lower.contains("snow") || lower.contains("❄") ||
                 lower.contains("☃") || lower.contains("⛄") -> {
                 triggerInteractiveGameEffect(InteractiveEffectType.SNOWBALL, author)
+                recordViewerReaction(author)
             }
             lower.contains("лайк") || lower.contains("сердц") || lower.contains("сердеч") ||
                 lower.contains("like") || lower.contains("love") ||
                 lower.contains("❤") || lower.contains("♥") || lower.contains("💖") || lower.contains("💗") -> {
                 triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, author)
+                recordViewerReaction(author)
             }
-            lower.contains("помидор") || lower.contains("томат") ||
+            lower.contains("помидор") || lower.contains("помідор") || lower.contains("томат") ||
                 lower.contains("tomato") || lower.contains("🍅") -> {
                 triggerInteractiveGameEffect(InteractiveEffectType.TOMATO, author)
+                recordViewerReaction(author)
+            }
+            lower.contains("кабач") || lower.contains("цукин") || lower.contains("цукін") ||
+                lower.contains("zucchini") || lower.contains("courgette") || lower.contains("🥒") -> {
+                triggerInteractiveGameEffect(InteractiveEffectType.ZUCCHINI, author)
+                recordViewerReaction(author)
+            }
+            lower.contains("банан") || lower.contains("banana") || lower.contains("🍌") -> {
+                triggerInteractiveGameEffect(InteractiveEffectType.BANANA, author)
+                recordViewerReaction(author)
             }
             lower.contains("огон") || lower.contains("вогон") ||
                 lower.contains("fire") || lower.contains("🔥") -> {
                 triggerInteractiveGameEffect(InteractiveEffectType.FIRE_BURST, author)
+                recordViewerReaction(author)
             }
         }
     }
@@ -1254,6 +1366,18 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     if (!isActive || activeChatId != videoId) return@launch
                     if (reading != null) {
                         val likes = reading.total
+                        val nextTarget = LikeQueue.levels.firstOrNull { it > likes } ?: 0
+                        val nextLabel = when (nextTarget) {
+                            25 -> localized("⛄ Жонглёр", "⛄ Жонглер", "⛄ Juggler")
+                            50 -> localized("⛄ Тверк!", "⛄ Тверк!", "⛄ Twerk!")
+                            75 -> localized("🎄 Ёлка", "🎄 Ялинка", "🎄 Tree")
+                            100 -> localized("🎅 Подарки", "🎅 Подарунки", "🎅 Gifts")
+                            125 -> localized("❄️ Вальс", "❄️ Вальс", "❄️ Waltz")
+                            150 -> localized("🦌 Олень", "🦌 Олень", "🦌 Sleigh")
+                            200 -> localized("🎆 Парад!", "🎆 Парад!", "🎆 Parade!")
+                            else -> ""
+                        }
+                        themeRenderer?.updateLikeGoal(likes, nextTarget, nextLabel)
                         if(!reading.approximate) {
                             celebrations.observe(likes) { playedMilestones.getBoolean(milestoneKey(videoId,it),false) }
                             playNextCelebration()

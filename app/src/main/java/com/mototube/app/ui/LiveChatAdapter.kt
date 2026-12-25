@@ -12,7 +12,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mototube.app.data.LiveChatMessage
 import com.mototube.app.databinding.ItemChatMessageBinding
 
-class LiveChatAdapter : RecyclerView.Adapter<LiveChatAdapter.VH>() {
+class LiveChatAdapter(
+    private val onMessageClick: ((LiveChatMessage) -> Unit)? = null
+) : RecyclerView.Adapter<LiveChatAdapter.VH>() {
 
     private val items = com.mototube.app.stream.ChatWindow<LiveChatMessage> { it.id }
 
@@ -31,7 +33,9 @@ class LiveChatAdapter : RecyclerView.Adapter<LiveChatAdapter.VH>() {
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        holder.bind(items[position])
+        val msg = items[position]
+        holder.bind(msg)
+        holder.itemView.setOnClickListener { onMessageClick?.invoke(msg) }
     }
 
     override fun getItemCount(): Int = items.size

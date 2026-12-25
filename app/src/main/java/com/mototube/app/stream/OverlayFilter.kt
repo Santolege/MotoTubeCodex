@@ -43,6 +43,8 @@ class OverlayFilter : ImageObjectFilterRender() {
 
     override fun release() {
         super.release()
+        textureWidth = 0
+        textureHeight = 0
         needsFrame = true
     }
 }
