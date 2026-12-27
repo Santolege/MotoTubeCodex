@@ -28,6 +28,7 @@ enum class StreamOverlayTheme(
     NEW_YEAR_SNOWFLAKES("ny_snowflakes", "❄️ Снежная метель (летящие снежинки)", "❄️ Снігова хуртовина (сніжинки)", "❄️ Snowflakes blizzard & frost", true, true),
     NEW_YEAR_GARLAND("ny_garland", "✨ Новогодняя гирлянда и золотые искры", "✨ Новорічна гірлянда та золоті іскри", "✨ Festive garland & gold sparkles", true, true),
     NEW_YEAR_INTERACTIVE_DRIFT("ny_interactive_drift", "⛄ Интерактивный сугроб (смахивай рукой!)", "⛄ Інтерактивний замет (змахуй рукою!)", "⛄ Interactive snowdrift (wave hand!)", true, true),
+    NEW_YEAR_CAT("ny_cat", "🐱 Новогодний кот (30 поведений + ловит броски!)", "🐱 Новорічний кіт (30 поведінок + ловить кидки!)", "🐱 Christmas Cat (30 behaviors + catches throws!)", true, true),
     NEON_CYBER("neon_cyber", "🎮 Неон / Киберпанк (пульсация)", "🎮 Неон / Кіберпанк (пульсація)", "🎮 Neon / Cyberpunk (pulsing)", true, false),
     FIRE_LIVE("fire_live", "🔥 Огненный эфир (искры снизу)", "🔥 Вогняний ефір (іскри знизу)", "🔥 Fire Live (rising embers)", true, false),
     CINEMA_FRAME("cinema_frame", "🎬 Студийная рамка (видоискатель)", "🎬 Студійна рамка (видошукач)", "🎬 Studio cinema viewfinder", false, false);
@@ -267,6 +268,20 @@ class StreamThemeRenderer(
     }
 
     private val show=WinterShow(canvas)
+    private val catOverlay = NewYearCatOverlay(width, height)
+
+    fun triggerCatScreenLick() {
+        catOverlay.triggerScreenLick()
+    }
+
+    fun triggerCatFart() {
+        catOverlay.triggerFartSequence()
+    }
+
+    fun onChatActivity() {
+        catOverlay.onChatActivity()
+    }
+    @Volatile private var activeTheme: StreamOverlayTheme = StreamOverlayTheme.NONE
     private var level=50
     @Synchronized
     fun triggerMilestone(value:Int) {
@@ -382,6 +397,9 @@ class StreamThemeRenderer(
             if (projectiles.size < 14) {
                 projectiles.add(Projectile(type, sender.trim().trimStart('@').take(18), sx, sy, tx, ty))
             }
+        }
+        if (activeTheme == StreamOverlayTheme.NEW_YEAR_CAT) {
+            catOverlay.onProjectileLaunched(type, sender, tx, ty, flightMs = 760L)
         }
     }
 
@@ -515,6 +533,7 @@ class StreamThemeRenderer(
     @Synchronized
     fun renderFrame(theme: StreamOverlayTheme, showSnowballPrompt: Boolean, reduced: Boolean): Bitmap? {
         if (released) return null
+        activeTheme = theme
         particleDivisor = if (reduced) 2 else 1
         if (!showSnowballPrompt) badgePulseFrames = 0
         tick++
@@ -526,6 +545,7 @@ class StreamThemeRenderer(
             StreamOverlayTheme.NEW_YEAR_SNOWFLAKES -> drawSnowflakesBlizzard()
             StreamOverlayTheme.NEW_YEAR_GARLAND -> drawGarlandAndGold()
             StreamOverlayTheme.NEW_YEAR_INTERACTIVE_DRIFT -> drawInteractiveSnowDrift()
+            StreamOverlayTheme.NEW_YEAR_CAT -> drawNewYearCatTheme()
             StreamOverlayTheme.NEON_CYBER -> drawNeonCyber()
             StreamOverlayTheme.FIRE_LIVE -> drawFireLive()
             StreamOverlayTheme.CINEMA_FRAME -> drawCinemaFrame()
@@ -1306,18 +1326,20 @@ class StreamThemeRenderer(
 
                 if (pr.progress >= 1f) {
                     iter.remove()
-                    synchronized(splats) {
-                        if (splats.size >= 8) splats.removeAt(0)
-                        splats.add(
-                            ImpactSplat(
-                                type = pr.type,
-                                sender = pr.sender,
-                                x = pr.targetX,
-                                y = pr.targetY,
-                                radius = (46f + rnd.nextFloat() * 14f) * s,
-                                seed = rnd.nextInt(1000)
+                    if (activeTheme != StreamOverlayTheme.NEW_YEAR_CAT) {
+                        synchronized(splats) {
+                            if (splats.size >= 8) splats.removeAt(0)
+                            splats.add(
+                                ImpactSplat(
+                                    type = pr.type,
+                                    sender = pr.sender,
+                                    x = pr.targetX,
+                                    y = pr.targetY,
+                                    radius = (46f + rnd.nextFloat() * 14f) * s,
+                                    seed = rnd.nextInt(1000)
+                                )
                             )
-                        )
+                        }
                     }
                     spawnImpactBurst(pr.type, pr.targetX, pr.targetY)
                 }
@@ -2279,6 +2301,29 @@ class StreamThemeRenderer(
         target.drawBitmap(sprite, spriteMatrix, spritePaint)
     }
 
+    // 4b. 🐱 Animated Christmas Cat in Santa Hat (30 behaviors + catches viewer projectiles!)
+    private fun drawNewYearCatTheme() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // Gentle festive falling snow behind the cat
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        for (i in 0 until snowParticles.size / (2 * particleDivisor)) {
+            val p = snowParticles[i]
+            p.y += p.speedY * 0.75f
+            p.x += p.speedX + sin(tick * 0.06 + p.phase).toFloat() * 0.9f * s
+            if (p.y > h + 8f * s) {
+                p.y = -8f * s
+                p.x = rnd.nextFloat() * w
+            }
+            if (p.x < -8f * s) p.x = w + 8f * s
+            if (p.x > w + 8f * s) p.x = -8f * s
+            paint.color = Color.argb((p.alpha * 0.72f).toInt(), 235, 248, 255)
+            canvas.drawCircle(p.x, p.y, p.size * 0.85f, paint)
+        }
+        catOverlay.draw(canvas)
+    }
+
     // 5. 🎮 Crisp Neon / Cyberpunk Pulsing Frame
     private fun drawNeonCyber() {
         val w = width.toFloat()
@@ -2401,6 +2446,7 @@ class StreamThemeRenderer(
         if (!snowflakeWhiteSprite.isRecycled) snowflakeWhiteSprite.recycle()
         if (!snowflakeIceSprite.isRecycled) snowflakeIceSprite.recycle()
         if (!snowflakeBlueSprite.isRecycled) snowflakeBlueSprite.recycle()
+        catOverlay.release()
         if (!workBitmap.isRecycled) workBitmap.recycle()
     }
 

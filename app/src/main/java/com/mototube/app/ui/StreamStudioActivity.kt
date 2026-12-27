@@ -1199,7 +1199,9 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     localized("🧊 Заморозка экрана", "🧊 Заморозка екрану", "🧊 Freeze screen"),
                     localized("💋 Поцелуй в камеру", "💋 Поцілунок у камеру", "💋 Camera kiss"),
                     localized("👑 Снайпер эфира (MVP)", "👑 Снайпер ефіру (MVP)", "👑 Stream MVP crown"),
-                    localized("💬 Закреп комментария", "💬 Закріп коментаря", "💬 Pin comment card")
+                    localized("💬 Закреп комментария", "💬 Закріп коментаря", "💬 Pin comment card"),
+                    localized("👅 Кот лижет экран", "👅 Кіт лиже екран", "👅 Cat licks screen"),
+                    localized("💨 Кот пукнул", "💨 Кіт пукнув", "💨 Cat farted")
                 )
                 val viewer = localized("Зритель", "Глядач", "Viewer")
                 AlertDialog.Builder(this)
@@ -1224,6 +1226,26 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                                     localized("Отличный стрим, картинка и звук супер!", "Чудовий стрім, картинка та звук супер!", "Awesome stream, crisp video and sound!")
                                 )
                             )
+                            9 -> {
+                                if (profile.overlayThemeId != StreamOverlayTheme.NEW_YEAR_CAT.id) {
+                                    profile = profile.copy(overlayThemeId = StreamOverlayTheme.NEW_YEAR_CAT.id)
+                                    MotoTubeApp.instance.store.saveStreamProfile(profile)
+                                    applyFilter(currentFilterIdx)
+                                } else if (themeRenderer == null || themeFilter == null) {
+                                    applyFilter(currentFilterIdx)
+                                }
+                                themeRenderer?.triggerCatScreenLick()
+                            }
+                            10 -> {
+                                if (profile.overlayThemeId != StreamOverlayTheme.NEW_YEAR_CAT.id) {
+                                    profile = profile.copy(overlayThemeId = StreamOverlayTheme.NEW_YEAR_CAT.id)
+                                    MotoTubeApp.instance.store.saveStreamProfile(profile)
+                                    applyFilter(currentFilterIdx)
+                                } else if (themeRenderer == null || themeFilter == null) {
+                                    applyFilter(currentFilterIdx)
+                                }
+                                themeRenderer?.triggerCatFart()
+                            }
                         }
                     }.show()
             }
@@ -1438,7 +1460,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     delay(32)
                     continue
                 }
-                val interactive = renderer.hasActiveInteractiveEffects()
+                val interactive = renderer.hasActiveInteractiveEffects() || theme == StreamOverlayTheme.NEW_YEAR_CAT
                 if (!theme.isAnimated && !interactive && !clearAfterEffect && !filter.needsFrame) {
                     delay(120)
                     continue
@@ -1649,6 +1671,7 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
                 for (m in messages) {
                     if (!eventIds.add(m.id) || history) continue
+                    themeRenderer?.onChatActivity()
                     if (m.isSuperChat) {
                         triggerDonationAlert(m.author, m.superChatAmount, m.message)
                         repeat(3) { triggerInteractiveGameEffect(InteractiveEffectType.HEART_SNOWBALL, m.author) }
