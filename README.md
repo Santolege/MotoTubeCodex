@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="downloads/MotoTubeCodex-1.6.13.apk"><strong>⬇️ Download v1.6.13 APK</strong></a> ·
+  <a href="https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.13/MotoTubeCodex-1.6.13.apk"><strong>⬇️ Download v1.6.13 APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#-installation">Installation</a> ·
   <a href="#-try-the-studio-offline">Offline Tests</a> ·
@@ -62,7 +62,7 @@ Stream in **720p / 1080p** with hardware encoding, automatic reconnection, adapt
 ## 📲 Installation
 
 ### On Android (Direct)
-1. Download **[MotoTubeCodex-1.6.13.apk](downloads/MotoTubeCodex-1.6.13.apk)** (or from the [GitHub Releases](https://github.com/Santolege/MotoTubeCodex/releases) page).
+1. Download **[MotoTubeCodex-1.6.13.apk](https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.13/MotoTubeCodex-1.6.13.apk)** (or from the [GitHub Releases](https://github.com/Santolege/MotoTubeCodex/releases) page).
 2. Open the APK on your phone and allow installation from your browser/file manager.
 3. Package ID is `com.santolege.mototubecodex` (installs cleanly alongside other YouTube apps).
 4. Open the app, tap **Live** to enter the studio, and grant Camera & Microphone permissions.
