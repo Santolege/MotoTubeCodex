@@ -80,10 +80,25 @@ class StreamHealth(start: Long) {
                                now: Long, until: Long): Boolean =
             !main && (active || now < until) && isClosedTlsWrite(error)
 
-        fun isClosedTlsWrite(error: Throwable): Boolean =
-            error is java.io.IOException && error.message == "Channel is closed for write" &&
-            error.stackTrace.any { it.className.startsWith("io.ktor.network.tls.") } &&
-            error.stackTrace.any { it.className.startsWith("io.ktor.utils.io.") }
+        fun isClosedTlsWrite(error: Throwable): Boolean {
+            if (error !is java.io.IOException) return false
+            val trace = error.stackTrace
+            val inKtorTls = trace.any { it.className.startsWith("io.ktor.network.tls.") }
+            val inKtorIo = trace.any {
+                it.className.startsWith("io.ktor.utils.io.") ||
+                    it.className.startsWith("io.ktor.network.sockets.")
+            }
+            if (!inKtorTls || !inKtorIo) return false
+            val msg = error.message.orEmpty().lowercase()
+            return msg.contains("closed") ||
+                msg.contains("abort") ||
+                msg.contains("broken pipe") ||
+                msg.contains("reset") ||
+                msg.contains("eof") ||
+                msg.contains("timed out") ||
+                msg.contains("network is unreachable") ||
+                msg.contains("no route to host")
+        }
     }
 }
 

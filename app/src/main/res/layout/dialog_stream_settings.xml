@@ -280,6 +280,14 @@
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
+        <CheckBox
+            android:id="@+id/cbFunnyNicknames"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="😂 Шуточные прозвища к именам (прил. + сущ.)"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
         <Button
             android:id="@+id/btnTestChatTts"
             android:layout_width="match_parent"

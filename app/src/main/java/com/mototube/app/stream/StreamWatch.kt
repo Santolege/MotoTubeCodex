@@ -52,7 +52,7 @@ object TlsWriteGuard {
             val session=owner
             if (StreamHealth.handleClosedWriter(cause, thread === main.thread,
                     session != null, SystemClock.elapsedRealtime(), until)) {
-                StreamLog.note("TLS_WRITE_CLOSED")
+                StreamLog.note("TLS_WRITE_CLOSED ${cause.message?.take(48) ?: cause.javaClass.simpleName}")
                 // No client identity on this exception. The transport watchdog handles stalls.
             } else fallback.uncaughtException(thread,cause)
         }

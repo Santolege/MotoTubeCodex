@@ -83,6 +83,9 @@ fun main() {
     tls.stackTrace = arrayOf("io.ktor.utils.io.ByteChannel", "io.ktor.network.tls.RenderKt")
         .map { StackTraceElement(it, "write", "file", 1) }.toTypedArray()
     check(StreamHealth.handleClosedWriter(tls, false, true, 0, 0))
+    val abort = java.io.IOException("Software caused connection abort")
+    abort.stackTrace = tls.stackTrace
+    check(StreamHealth.handleClosedWriter(abort, false, true, 0, 0))
     check(StreamHealth.handleClosedWriter(tls, false, false, 99, 100))
     check(!StreamHealth.handleClosedWriter(tls, false, false, 100, 100))
     check(!StreamHealth.handleClosedWriter(tls, true, true, 99, 100))

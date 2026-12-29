@@ -28,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
 class ChatTtsController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val isChatTtsEnabled: () -> Boolean
+    private val isChatTtsEnabled: () -> Boolean,
+    private val isFunnyNicknamesEnabled: () -> Boolean = { false }
 ) {
     private var tts: TextToSpeech? = null
     @Volatile var isReady: Boolean = false
@@ -329,12 +330,15 @@ class ChatTtsController(
         val authorClean = nextMsg.author.trim().trimStart('@').trim()
         if (authorClean.isNotBlank()) {
             val authorLocale = detectSpeechLocale(authorClean)
+            val funnyTag = if (isFunnyNicknamesEnabled()) pickFunnyNickname(msgLocale.language) else null
+            val tailPhrase = if (funnyTag != null) "$funnyTag, $writesWord" else writesWord
             if (authorLocale.language == msgLocale.language) {
-                speakAndWait("$authorClean $writesWord", msgLocale, "chat_a_${System.currentTimeMillis()}")
+                val fullLead = if (funnyTag != null) "$authorClean, $tailPhrase" else "$authorClean $writesWord"
+                speakAndWait(fullLead, msgLocale, "chat_a_${System.currentTimeMillis()}")
             } else {
                 speakAndWait(authorClean, authorLocale, "chat_n_${System.currentTimeMillis()}")
                 if (!demo && !isChatTtsEnabled()) return
-                speakAndWait(writesWord, msgLocale, "chat_w_${System.currentTimeMillis()}")
+                speakAndWait(tailPhrase, msgLocale, "chat_w_${System.currentTimeMillis()}")
             }
             if (!demo && !isChatTtsEnabled()) return
             // 1.0 second pause between "<author> пишет" and the actual comment text
@@ -401,11 +405,118 @@ class ChatTtsController(
         isSpeaking = false
     }
 
+    private var lastFunnyPair: String = ""
+    private val funnyRnd = kotlin.random.Random(SystemClock.elapsedRealtime())
+
+    private fun pickFunnyNickname(lang: String): String {
+        repeat(4) {
+            val pair = when (lang) {
+                "uk" -> when (funnyRnd.nextInt(3)) {
+                    0 -> "${UK_ADJ_M[funnyRnd.nextInt(UK_ADJ_M.size)]} ${UK_NOUN_M[funnyRnd.nextInt(UK_NOUN_M.size)]}"
+                    1 -> "${UK_ADJ_F[funnyRnd.nextInt(UK_ADJ_F.size)]} ${UK_NOUN_F[funnyRnd.nextInt(UK_NOUN_F.size)]}"
+                    else -> "${UK_ADJ_N[funnyRnd.nextInt(UK_ADJ_N.size)]} ${UK_NOUN_N[funnyRnd.nextInt(UK_NOUN_N.size)]}"
+                }
+                "en" -> "${EN_ADJ[funnyRnd.nextInt(EN_ADJ.size)]} ${EN_NOUN[funnyRnd.nextInt(EN_NOUN.size)]}"
+                else -> when (funnyRnd.nextInt(3)) {
+                    0 -> "${RU_ADJ_M[funnyRnd.nextInt(RU_ADJ_M.size)]} ${RU_NOUN_M[funnyRnd.nextInt(RU_NOUN_M.size)]}"
+                    1 -> "${RU_ADJ_F[funnyRnd.nextInt(RU_ADJ_F.size)]} ${RU_NOUN_F[funnyRnd.nextInt(RU_NOUN_F.size)]}"
+                    else -> "${RU_ADJ_N[funnyRnd.nextInt(RU_ADJ_N.size)]} ${RU_NOUN_N[funnyRnd.nextInt(RU_NOUN_N.size)]}"
+                }
+            }
+            if (pair != lastFunnyPair) {
+                lastFunnyPair = pair
+                return pair
+            }
+        }
+        return lastFunnyPair
+    }
+
     companion object {
         private const val SPEECH_THRESHOLD = 2400
         private const val SPEECH_SILENCE_MS = 1500L
         private const val CHAT_TTS_WAIT_TIMEOUT_MS = 5000L
         private const val MAX_QUEUE_AGE_MS = 90_000L
+
+        // Grammatically gender-matched funny adjective + noun dictionaries (RU / UK / EN)
+        private val RU_ADJ_M = arrayOf(
+            "сливной", "короткий", "бешеный", "помятый", "задумчивый", "скользкий",
+            "плюшевый", "реактивный", "усатый", "космический", "хрустящий", "подозрительный",
+            "дикий", "хитрый", "летучий", "мокрый", "бодрый", "загадочный",
+            "гламурный", "пушистый", "суровый", "весёлый", "сонный", "кучерявый",
+            "задорный", "резкий", "медный", "прыгучий", "важный", "солнечный"
+        )
+        private val RU_NOUN_M = arrayOf(
+            "бачок", "пельмень", "чайник", "тапок", "огурец", "пирожок",
+            "кабачок", "валенок", "сухарик", "кактус", "компот", "бублик",
+            "пряник", "банан", "блинчик", "трактор", "ёжик", "хомяк",
+            "чебурек", "самовар", "матрас", "пончик", "кефир", "помидор",
+            "шашлык", "батон", "голубь", "диван", "арбуз", "сырок"
+        )
+        private val RU_ADJ_F = arrayOf(
+            "короткая", "сливная", "бешеная", "помятая", "задумчивая", "скользкая",
+            "плюшевая", "реактивная", "усатая", "космическая", "хрустящая", "подозрительная",
+            "весёлая", "хитрая", "летучая", "мокрая", "бодрая", "загадочная",
+            "гламурная", "пушистая", "суровая", "сонная", "кучерявая", "резкая", "дикая"
+        )
+        private val RU_NOUN_F = arrayOf(
+            "сосиска", "котлета", "табуретка", "батарейка", "картошка", "булочка",
+            "селёдка", "сковородка", "морковка", "печенька", "матрёшка", "тарелка",
+            "кастрюля", "подушка", "сарделька", "резинка", "лампочка", "тыква",
+            "шаурма", "плюшка", "гусеница", "улитка", "лопата", "гармошка", "варежка"
+        )
+        private val RU_ADJ_N = arrayOf(
+            "сливное", "короткое", "реактивное", "подозрительное", "плюшевое", "космическое",
+            "хрустящее", "сонное", "гламурное", "весёлое", "загадочное", "хитрое",
+            "мокрое", "дикое", "пушистое", "бодрое"
+        )
+        private val RU_NOUN_N = arrayOf(
+            "ведро", "корыто", "полено", "яблоко", "одеяло", "зеркало",
+            "печенье", "облако", "кресло", "крыльцо", "мыло", "колесо", "чучело", "эскимо"
+        )
+
+        private val UK_ADJ_M = arrayOf(
+            "зливний", "короткий", "шалений", "пом'ятий", "задумливий", "слизький",
+            "плюшевий", "реактивний", "вусатий", "космічний", "хрусткий", "підозрілий",
+            "хитрий", "летючий", "мокрий", "бадьорий", "загадковий", "гламурний",
+            "пухнастий", "суворий", "веселий", "сонний", "кучерявий", "запальний"
+        )
+        private val UK_NOUN_M = arrayOf(
+            "бачок", "вареник", "чайник", "капець", "огірок", "пиріжок",
+            "кабачок", "сухарик", "кактус", "компот", "бублик", "пряник",
+            "банан", "млинець", "трактор", "їжачок", "хом'як", "чебурек",
+            "матрац", "пончик", "кефір", "помідор", "батон", "голуб", "кавун"
+        )
+        private val UK_ADJ_F = arrayOf(
+            "коротка", "зливна", "шалена", "пом'ята", "задумлива", "слизька",
+            "плюшева", "реактивна", "вусата", "космічна", "хрустка", "підозріла",
+            "весела", "хитра", "летюча", "мокра", "бадьора", "загадкова",
+            "гламурна", "пухнаста", "сувора", "сонна", "кучерява"
+        )
+        private val UK_NOUN_F = arrayOf(
+            "сосиска", "котлета", "табуретка", "батарейка", "картопля", "булочка",
+            "макітра", "пательня", "морквина", "печенька", "тарілка", "каструля",
+            "подушка", "сарделька", "лампочка", "гарбузина", "шаурма", "плюшка",
+            "гусінь", "гуска", "лопата", "гармошка", "рукавиця"
+        )
+        private val UK_ADJ_N = arrayOf(
+            "зливне", "коротке", "реактивне", "підозріле", "плюшеве", "космічне",
+            "хрустке", "сонне", "гламурне", "веселе", "загадкове", "хитре", "пухнасте"
+        )
+        private val UK_NOUN_N = arrayOf(
+            "відро", "корито", "поліно", "яблуко", "покривало", "дзеркало",
+            "печиво", "відерце", "крісло", "мило", "колесо", "опудало"
+        )
+
+        private val EN_ADJ = arrayOf(
+            "crispy", "turbo", "sleepy", "fluffy", "sneaky", "glorious", "bouncy",
+            "cosmic", "spicy", "wobbly", "short", "mysterious", "mighty", "slippery",
+            "glamorous", "grumpy", "cheerful", "fuzzy", "flying", "legendary"
+        )
+        private val EN_NOUN = arrayOf(
+            "sausage", "toaster", "pickle", "dumpling", "potato", "teapot", "waffle",
+            "slipper", "noodle", "pancake", "cactus", "muffin", "banana", "hamster",
+            "bucket", "pillow", "donut", "cucumber", "watermelon", "tractor"
+        )
 
         private val UKRAINIAN_MARKER_WORDS = setOf(
             "що", "це", "але", "вже", "дуже", "треба", "дякую", "ласка",

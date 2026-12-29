@@ -400,7 +400,12 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
         val pollDelayMs: Long
     )
 
-    suspend fun fetchLikeCount(videoId: String): LikeReading? = withContext(Dispatchers.IO) {
+    data class LiveStats(
+        val likes: LikeReading?,
+        val concurrentViewers: Long?
+    )
+
+    suspend fun fetchLiveStats(videoId: String): LiveStats? = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("context", webContext())
             put("videoId", videoId)
@@ -417,7 +422,62 @@ class YouTubeApi(private val appContext: Context, cacheDir: File) {
                 entity?.optJSONObject("expandedLikeCountIfLiked")).mapNotNull {
                 StudioRules.parseLikes(it.optString("content"), true)
             }
-        readings.firstOrNull { !it.approximate } ?: readings.firstOrNull()
+        val likes = readings.firstOrNull { !it.approximate } ?: readings.firstOrNull()
+        val viewers = extractConcurrentViewers(json)
+        LiveStats(likes = likes, concurrentViewers = viewers)
+    }
+
+    suspend fun fetchLikeCount(videoId: String): LikeReading? =
+        fetchLiveStats(videoId)?.likes
+
+    private fun extractConcurrentViewers(json: JSONObject): Long? {
+        val vc = findObjectByKey(json, "videoViewCountRenderer")
+        if (vc != null) {
+            val isLive = vc.optBoolean("isLive", false)
+            val viewText = textOf(vc.optJSONObject("viewCount"))
+            val shortText = textOf(vc.optJSONObject("shortViewCount"))
+            val origRaw = vc.optString("originalViewCount", "").trim()
+            val looksLive = isLive ||
+                viewText.contains("watching", ignoreCase = true) ||
+                viewText.contains("смотр", ignoreCase = true) ||
+                viewText.contains("дивл", ignoreCase = true)
+            if (looksLive) {
+                parseViewerNumber(origRaw)?.let { return it }
+                parseViewerNumber(viewText)?.let { return it }
+                parseViewerNumber(shortText)?.let { return it }
+                return 0L
+            }
+        }
+        val vct = findObjectByKey(json, "viewCountText")
+        if (vct != null) {
+            val txt = textOf(vct)
+            if (txt.contains("watching", ignoreCase = true) ||
+                txt.contains("смотр", ignoreCase = true) ||
+                txt.contains("дивл", ignoreCase = true)
+            ) {
+                return parseViewerNumber(txt) ?: 0L
+            }
+        }
+        return null
+    }
+
+    private fun parseViewerNumber(raw: String): Long? {
+        if (raw.isBlank()) return null
+        val cleaned = raw.replace('\u00A0', ' ').replace('\u202F', ' ').trim()
+        // Check compact formats first (e.g. "1.2K", "1,5 тыс.", "2.3M", "1,1 млн")
+        val compact = Regex("""(\d+(?:[.,]\d+)?)\s*(k|тыс|m|млн)""", RegexOption.IGNORE_CASE).find(cleaned)
+        if (compact != null) {
+            val num = compact.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val mult = when (compact.groupValues[2].lowercase()) {
+                "m", "млн" -> 1_000_000.0
+                else -> 1_000.0
+            }
+            return (num * mult).toLong()
+        }
+        // Plain exact integer with optional grouping spaces/commas (e.g. "1 234 watching now", "12")
+        val exact = Regex("""\d[\d\s,.]*\d|\d""").find(cleaned)?.value ?: return null
+        val digits = exact.filter { it.isDigit() }
+        return digits.toLongOrNull()
     }
 
     suspend fun fetchLiveChat(continuation: String): LiveChatPage = withContext(Dispatchers.IO) {

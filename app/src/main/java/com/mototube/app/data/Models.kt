@@ -80,6 +80,7 @@ data class StreamProfile(
     val donationWidgetUrl: String = "",
     val ttsAlertsEnabled: Boolean = true,
     val chatTtsEnabled: Boolean = true,
+    val ttsFunnyNicknames: Boolean = false,
     val overlayThemeId: String = "none",
     val rememberKey: Boolean = true,
     val interactiveGamesEnabled: Boolean = true,

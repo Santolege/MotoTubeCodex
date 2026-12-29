@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.6.13-ff2e55?style=for-the-badge" alt="Version v1.6.13">
+  <img src="https://img.shields.io/badge/Version-v1.6.14-ff2e55?style=for-the-badge" alt="Version v1.6.14">
   <img src="https://img.shields.io/badge/Android-6.0%2B%20%7C%20Android%20Go-00e5ff?style=for-the-badge" alt="Android 6.0+ / Android Go">
   <img src="https://img.shields.io/badge/Languages-RU%20%7C%20UK%20%7C%20EN-7c4dff?style=for-the-badge" alt="RU | UK | EN">
   <img src="https://img.shields.io/badge/License-MIT-2ea043?style=for-the-badge" alt="MIT License">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.13/MotoTubeCodex-1.6.13.apk"><strong>⬇️ Download v1.6.13 APK</strong></a> ·
+  <a href="https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.14/MotoTubeCodex-1.6.14.apk"><strong>⬇️ Download v1.6.14 APK</strong></a> ·
   <a href="downloads/SHA256SUMS.txt">SHA-256</a> ·
   <a href="#-installation">Installation</a> ·
   <a href="#-try-the-studio-offline">Offline Tests</a> ·
@@ -31,6 +31,12 @@
 Stream in **720p / 1080p** with hardware encoding, automatic reconnection, adaptive bitrate, real-time multilingual **Neural TTS chat voiceover** (Russian, Ukrainian & English), **HD animated themes**, **interactive viewer games**, and an animated **91-frame Anime Cat companion** — all while keeping the phone cool (~26–30 °C) and memory usage low.
 
 ---
+
+## ✨ What's New in v1.6.14 (24) — Live Viewer Counter, Funny TTS Nicknames & TLS Crash Guard
+
+- **👁 Live Concurrent Viewer Counter**: Displays the current number of viewers watching your stream (`👁 N`) directly in the top Studio HUD bar next to the timer, pulled from the existing `/next` live stats poll every 9 seconds with zero extra network requests.
+- **😂 Funny TTS Nicknames Toggle**: Optional switch in **Studio Settings (⚙️)** (*"😂 Шуточные прозвища к именам (прил. + сущ.)"*) that appends a random gender-matched humorous **adjective + noun** pair to each spoken author name in Russian, Ukrainian, or English (1,500+ combinations, proper language switching between EN nicknames and RU/UK comments, previewable offline via **Test Chat TTS**).
+- **🛡️ Hardened RTMPS TLS Crash Guard**: Expanded `StreamHealth.isClosedTlsWrite()` / `TlsWriteGuard` to intercept all Ktor TLS socket aborts (`Software caused connection abort`, `Broken pipe`, `Connection reset`, `timed out`, `EOF`) so sudden Wi-Fi roaming or router drops trigger clean automatic reconnection instead of crashing the app.
 
 ## ✨ What's New in v1.6.13 (23) — Interactive Anime Cat Companion & New Brand Logo
 
@@ -62,7 +68,7 @@ Stream in **720p / 1080p** with hardware encoding, automatic reconnection, adapt
 ## 📲 Installation
 
 ### On Android (Direct)
-1. Download **[MotoTubeCodex-1.6.13.apk](https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.13/MotoTubeCodex-1.6.13.apk)** (or from the [GitHub Releases](https://github.com/Santolege/MotoTubeCodex/releases) page).
+1. Download **[MotoTubeCodex-1.6.14.apk](https://github.com/Santolege/MotoTubeCodex/releases/download/v1.6.14/MotoTubeCodex-1.6.14.apk)** (or from the [GitHub Releases](https://github.com/Santolege/MotoTubeCodex/releases) page).
 2. Open the APK on your phone and allow installation from your browser/file manager.
 3. Package ID is `com.santolege.mototubecodex` (installs cleanly alongside other YouTube apps).
 4. Open the app, tap **Live** to enter the studio, and grant Camera & Microphone permissions.
@@ -72,12 +78,12 @@ Stream in **720p / 1080p** with hardware encoding, automatic reconnection, adapt
 
 1. Install Android SDK Platform Tools (`adb` in `PATH` or `ANDROID_HOME`).
 2. Enable **USB Debugging** on your phone and connect it via USB.
-3. Place [Install-MotoTubeCodex.cmd](downloads/Install-MotoTubeCodex.cmd) and `MotoTubeCodex-1.6.13.apk` in the same folder and verify the hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt):
+3. Place [Install-MotoTubeCodex.cmd](downloads/Install-MotoTubeCodex.cmd) and `MotoTubeCodex-1.6.14.apk` in the same folder and verify the hash against [SHA256SUMS.txt](downloads/SHA256SUMS.txt):
 
 ```powershell
-Get-FileHash .\MotoTubeCodex-1.6.13.apk -Algorithm SHA256
+Get-FileHash .\MotoTubeCodex-1.6.14.apk -Algorithm SHA256
 adb devices
-adb -d install -r .\MotoTubeCodex-1.6.13.apk
+adb -d install -r .\MotoTubeCodex-1.6.14.apk
 ```
 
 Or simply double-click `Install-MotoTubeCodex.cmd` to install and launch automatically.

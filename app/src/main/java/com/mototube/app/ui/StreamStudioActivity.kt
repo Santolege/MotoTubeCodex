@@ -169,7 +169,12 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         view.postDelayed({view.performClick()},6000)
     }
     private val ttsController by lazy {
-        ChatTtsController(this, lifecycleScope) { profile.chatTtsEnabled }
+        ChatTtsController(
+            this,
+            lifecycleScope,
+            isChatTtsEnabled = { profile.chatTtsEnabled },
+            isFunnyNicknamesEnabled = { profile.ttsFunnyNicknames }
+        )
     }
     private val eventIds = RecentIds(2048)
     private val viewerScores = HashMap<String, Int>()
@@ -1378,15 +1383,29 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun formatViewerCount(count: Long): String = when {
+        count >= 1_000_000L -> String.format(Locale.US, "👁 %.1fM", count / 1_000_000.0)
+        count >= 10_000L -> String.format(Locale.US, "👁 %.1fK", count / 1_000.0)
+        else -> "👁 $count"
+    }
+
     private fun startLikePolling(videoId: String) {
         likePollJob?.cancel()
         lastKnownLikes = -1L
+        b.tvViewerCount.visibility = View.VISIBLE
+        b.tvViewerCount.text = "👁 …"
         likePollJob = lifecycleScope.launch {
             while (isActive) {
-                if (profile.interactiveGamesEnabled) {
-                    val reading = runCatching { MotoTubeApp.instance.api.fetchLikeCount(videoId) }.getOrNull()
-                    if (!isActive || activeChatId != videoId) return@launch
-                    if (reading != null) {
+                val stats = runCatching { MotoTubeApp.instance.api.fetchLiveStats(videoId) }.getOrNull()
+                if (!isActive || activeChatId != videoId) return@launch
+                if (stats != null) {
+                    val viewers = stats.concurrentViewers
+                    if (viewers != null) {
+                        b.tvViewerCount.visibility = View.VISIBLE
+                        b.tvViewerCount.text = formatViewerCount(viewers)
+                    }
+                    val reading = stats.likes
+                    if (profile.interactiveGamesEnabled && reading != null) {
                         val likes = reading.total
                         val nextTarget = LikeQueue.levels.firstOrNull { it > likes } ?: 0
                         val nextLabel = when (nextTarget) {
@@ -1400,8 +1419,8 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                             else -> ""
                         }
                         themeRenderer?.updateLikeGoal(likes, nextTarget, nextLabel)
-                        if(!reading.approximate) {
-                            celebrations.observe(likes) { playedMilestones.getBoolean(milestoneKey(videoId,it),false) }
+                        if (!reading.approximate) {
+                            celebrations.observe(likes) { playedMilestones.getBoolean(milestoneKey(videoId, it), false) }
                             playNextCelebration()
                         }
                         if (!reading.approximate && lastKnownLikes >= 0L && likes > lastKnownLikes) {
@@ -1644,6 +1663,9 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun connectLiveChat(videoId: String) {
         chatJob?.cancel()
         likePollJob?.cancel()
+        if (videoId.isBlank()) {
+            b.tvViewerCount.visibility = View.GONE
+        }
         if (activeChatId != videoId || videoId.isBlank()) {
             activeChatId = videoId
             celebrations.reset()
@@ -1744,6 +1766,12 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
         db.etDonationUrl.setText(profile.donationWidgetUrl)
         db.cbTtsAlerts.isChecked = profile.ttsAlertsEnabled
         db.cbChatTts.isChecked = profile.chatTtsEnabled
+        db.cbFunnyNicknames.isChecked = profile.ttsFunnyNicknames
+        db.cbFunnyNicknames.text = localized(
+            "😂 Шуточные прозвища к именам (прил. + сущ.)",
+            "😂 Жартівливі прізвиська до імен (прикм. + ім.)",
+            "😂 Funny nicknames for authors (adj. + noun)"
+        )
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Настройки онлайн-стрима")
@@ -1771,7 +1799,8 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     monitorVideoId = YouTubeApi.extractVideoId(db.etMonitorVideoId.text.toString().trim()).orEmpty(),
                     donationWidgetUrl = db.etDonationUrl.text.toString().trim(),
                     ttsAlertsEnabled = db.cbTtsAlerts.isChecked,
-                    chatTtsEnabled = db.cbChatTts.isChecked
+                    chatTtsEnabled = db.cbChatTts.isChecked,
+                    ttsFunnyNicknames = db.cbFunnyNicknames.isChecked
                 )
                 MotoTubeApp.instance.store.saveStreamProfile(profile)
                 setupDonationWidget()
@@ -1790,8 +1819,11 @@ class StreamStudioActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         db.btnTestChatTts.setOnClickListener {
             dialog.dismiss()
-            if (!profile.chatTtsEnabled) {
-                profile = profile.copy(chatTtsEnabled = true)
+            if (!profile.chatTtsEnabled || profile.ttsFunnyNicknames != db.cbFunnyNicknames.isChecked) {
+                profile = profile.copy(
+                    chatTtsEnabled = true,
+                    ttsFunnyNicknames = db.cbFunnyNicknames.isChecked
+                )
                 MotoTubeApp.instance.store.saveStreamProfile(profile)
                 updateChatHeaderLabel()
             }

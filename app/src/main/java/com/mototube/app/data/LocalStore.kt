@@ -134,6 +134,7 @@ class LocalStore(context: Context) {
                     donationWidgetUrl = o.optString("donationWidgetUrl", ""),
                     ttsAlertsEnabled = o.optBoolean("ttsAlertsEnabled", true),
                     chatTtsEnabled = o.optBoolean("chatTtsEnabled", true),
+                    ttsFunnyNicknames = o.optBoolean("ttsFunnyNicknames", false),
                     overlayThemeId = o.optString("overlayThemeId", "none"),
                     interactiveGamesEnabled = o.optBoolean("interactiveGamesEnabled", true),
                     bufferAudioMode = o.optBoolean("bufferAudioMode", false)
@@ -169,6 +170,7 @@ class LocalStore(context: Context) {
             put("donationWidgetUrl", p.donationWidgetUrl)
             put("ttsAlertsEnabled", p.ttsAlertsEnabled)
             put("chatTtsEnabled", p.chatTtsEnabled)
+            put("ttsFunnyNicknames", p.ttsFunnyNicknames)
             put("overlayThemeId", p.overlayThemeId)
             put("interactiveGamesEnabled", p.interactiveGamesEnabled)
             put("bufferAudioMode", p.bufferAudioMode)
